@@ -1,0 +1,73 @@
+{
+  "timestamp_start": "2026-01-14T23:54:16.758017",
+  "paper_index": 1,
+  "filename": "IoT-58149-2025_Proof_hi.pdf",
+  "stages": {
+    "download": {
+      "timestamp": "2026-01-14T23:54:40.030425",
+      "link": "https://mc.manuscriptcentral.com/iot?URL_MASK=705bab0b7f3b48c686d8408090d0c6fa",
+      "success": true,
+      "filename": "IoT-58149-2025_Proof_hi.pdf",
+      "size_bytes": 2006011,
+      "size_mb": 1.91,
+      "duration_seconds": 17.06,
+      "retries": 0,
+      "md5": "d4ac7f842379435dab3cabfeb945ac6a",
+      "error": null
+    },
+    "ocr": {
+      "timestamp": "2026-01-14T23:55:14.141160",
+      "success": true,
+      "pages": 12,
+      "duration_seconds": 33.01,
+      "content_length": 72647,
+      "content_file": "paper_001_IoT-58149-2025_Proof_hi_ocr_content.txt",
+      "error": null
+    },
+    "review": {
+      "timestamp": "2026-01-14T23:55:28.792827",
+      "success": true,
+      "model": "deepseek-chat",
+      "usage": {
+        "prompt_tokens": 19778,
+        "completion_tokens": 315,
+        "total_tokens": 20093,
+        "prompt_tokens_details": {
+          "cached_tokens": 5632
+        },
+        "prompt_cache_hit_tokens": 5632,
+        "prompt_cache_miss_tokens": 14146
+      },
+      "raw_response": {
+        "id": "964a89d6-0c93-448a-9cb3-f0529be3e6f6",
+        "object": "chat.completion",
+        "created": 1768406116,
+        "model": "deepseek-chat",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "The manuscript presents a novel energy-efficient spiking neural network model, DSDH-Former, for environmental forecasting in mobile micro-learning. The work introduces a biologically-inspired dual-synapse structure for multi-scale feature capture and a derivative heatmap mechanism for sensitivity to abrupt changes, demonstrating strong performance and reduced energy consumption. Below are some comments for improvement:\n1. The paper would benefit from a more detailed analysis of the model's scalability to larger datasets with more variables and longer sequences. Discussing how the computational complexity and energy savings scale would strengthen the claims for edge deployment.\n2. Further evaluation on datasets with higher noise levels or more irregular patterns would help assess the model's robustness. The current experiments primarily use clean, periodic sensor data.\n3. Comparing the proposed method with more recent state-of-the-art spiking models for time series, beyond the selected baselines, would better contextualize its advancements. Including a comparison on standard time-series forecasting benchmarks could be useful.\n4. A brief discussion on potential optimizations for actual neuromorphic hardware deployment, such as quantization or spike-timing precision adjustments, would enhance the practical relevance of the low-power framework.\n5. The theoretical justification for the parameter choices in the dual-synapse neuron example could be expanded. Clarifying how these values were derived or their generalizability would improve methodological transparency.\n6. A more detailed analysis of the model's limitations regarding the sensitivity to the derivative heatmap's computational cost in high-dimensional settings would be helpful. The acknowledgment of this issue is a good start, but a quantitative analysis would be stronger."
+            },
+            "logprobs": null,
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 19778,
+          "completion_tokens": 315,
+          "total_tokens": 20093,
+          "prompt_tokens_details": {
+            "cached_tokens": 5632
+          },
+          "prompt_cache_hit_tokens": 5632,
+          "prompt_cache_miss_tokens": 14146
+        },
+        "system_fingerprint": "fp_eaab8d114b_prod0820_fp8_kvcache"
+      },
+      "error": null
+    }
+  },
+  "timestamp_end": "2026-01-14T23:55:28.793602"
+}

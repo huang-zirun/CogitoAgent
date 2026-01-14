@@ -6,6 +6,7 @@ from pdf2image import convert_from_path
 from PIL import Image
 import config
 import utils
+from module_logger import get_workflow_logger
 
 
 def extract_first_page_to_png(pdf_path, output_dir):
@@ -37,6 +38,9 @@ def extract_all_pdfs_to_png(date_str):
     """提取所有PDF的第一页为PNG"""
     date_dir = date_str
     manuscripts_data = utils.load_manuscripts_json(date_str)
+    
+    # 获取工作流日志
+    workflow_logger = get_workflow_logger(date_str)
     
     if not manuscripts_data:
         print(f"日期 {date_str} 的JSON文件不存在")
@@ -74,6 +78,12 @@ def extract_all_pdfs_to_png(date_str):
             # 实时保存到日期文件夹
             utils.save_manuscripts_json(manuscripts_data, date_str)
             print(f"已更新JSON：{link} -> PNG: {png_filename}")
+            
+            # 记录日志
+            workflow_logger.log_png_extract(pdf_filename, success=True)
+        else:
+            # 记录失败日志
+            workflow_logger.log_png_extract(pdf_filename, success=False)
     
     print("\n所有PNG提取完成！")
 

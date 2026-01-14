@@ -17,6 +17,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
 import config
 import utils
+from module_logger import get_workflow_logger, create_paper_logger
 
 
 def setup_driver(download_dir):
@@ -253,9 +254,14 @@ def wait_for_download_complete(download_dir, timeout=config.DOWNLOAD_TIMEOUT):
     return False
 
 
-def download_pdf_with_retry(url, date_dir, max_retries=config.MAX_RETRIES):
-    """下载PDF文件，支持重试"""
+def download_pdf_with_retry(url, date_dir, max_retries=config.MAX_RETRIES, paper_logger=None):
+    """下载PDF文件，支持重试
+    
+    返回值:
+        tuple: (filename, md5_hash, size_bytes, duration_seconds, retries)
+    """
     download_dir = os.path.abspath(config.DOWNLOAD_DIR)
+    start_time = time.time()
     utils.ensure_dir(download_dir)
     utils.ensure_dir(date_dir)
     
@@ -326,8 +332,10 @@ def download_pdf_with_retry(url, date_dir, max_retries=config.MAX_RETRIES):
                     
                     driver.quit()
                     md5_hash = utils.calculate_md5(file_path)
+                    size_bytes = os.path.getsize(file_path)
+                    duration = time.time() - start_time
                     print(f"下载成功：{filename}")
-                    return filename, md5_hash
+                    return filename, md5_hash, size_bytes, duration, attempt
             
             # 查找下载链接或按钮
             print("正在查找下载链接...")
@@ -409,10 +417,12 @@ def download_pdf_with_retry(url, date_dir, max_retries=config.MAX_RETRIES):
                     
                     # 计算MD5
                     md5_hash = utils.calculate_md5(dst_path)
+                    size_bytes = os.path.getsize(dst_path)
+                    duration = time.time() - start_time
                     
                     driver.quit()
                     print(f"下载成功：{downloaded_file}")
-                    return downloaded_file, md5_hash
+                    return downloaded_file, md5_hash, size_bytes, duration, attempt
                 else:
                     driver.quit()
                     raise Exception("下载完成但未找到PDF文件")
@@ -433,15 +443,18 @@ def download_pdf_with_retry(url, date_dir, max_retries=config.MAX_RETRIES):
                 time.sleep(config.RETRY_DELAY)
             else:
                 print(f"达到最大重试次数，放弃下载：{url}")
-                return None, None
+                return None, None, None, None, max_retries
     
-    return None, None
+    return None, None, None, None, 0
 
 
 def download_all_pdfs(date_str, links):
     """下载所有PDF文件"""
     date_dir = date_str
     utils.ensure_dir(date_dir)
+    
+    # 获取工作流日志
+    workflow_logger = get_workflow_logger(date_str)
     
     manuscripts_data = utils.load_manuscripts_json(date_str)
     
@@ -463,7 +476,10 @@ def download_all_pdfs(date_str, links):
             print(f"文件已存在，跳过：{files_info[link]['filename']}")
             continue
         
-        filename, md5_hash = download_pdf_with_retry(link, date_dir)
+        # 创建论文详细日志
+        paper_logger = create_paper_logger(date_str, i, f"paper_{i}")
+        
+        filename, md5_hash, size_bytes, duration, retries = download_pdf_with_retry(link, date_dir, paper_logger=paper_logger)
         
         if filename and md5_hash:
             files_info[link] = {
@@ -473,8 +489,15 @@ def download_all_pdfs(date_str, links):
             # 实时保存到日期文件夹
             utils.save_manuscripts_json(manuscripts_data, date_str)
             print(f"已更新JSON：{link} -> {filename}")
+            
+            # 记录日志
+            size_mb = size_bytes / (1024 * 1024) if size_bytes else None
+            workflow_logger.log_download(filename, success=True, size_mb=size_mb, duration_s=duration, retries=retries, md5=md5_hash)
+            paper_logger.log_download(link, success=True, filename=filename, size_bytes=size_bytes, duration_s=duration, retries=retries, md5=md5_hash)
         else:
             print(f"下载失败：{link}")
+            workflow_logger.log_download(f"链接{i}", success=False, retries=retries)
+            paper_logger.log_download(link, success=False, retries=retries, error="下载失败")
     
     print("\n所有文件下载完成！")
     return manuscripts_data

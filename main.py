@@ -8,6 +8,7 @@ from module2_download import download_all_pdfs
 from module3_extract_png import extract_all_pdfs_to_png
 from module4_review import generate_reviews_for_all
 from module5_docx_export import add_content_to_docx
+from module_logger import get_workflow_logger
 import utils
 
 
@@ -45,6 +46,11 @@ def main():
     print("\n" + "=" * 60)
     print("所有功能执行完成！")
     print("=" * 60)
+    
+    # 提示日志位置
+    log_dir = os.path.join(date_str, "logs")
+    if os.path.exists(log_dir):
+        print(f"\n日志文件已保存到：{log_dir}")
 
 
 if __name__ == "__main__":
