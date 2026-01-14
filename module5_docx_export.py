@@ -132,7 +132,8 @@ def add_content_to_docx(date_str):
     link_index = 1
     paper_count = 0
     
-    for link, info in files_info.items():
+    items_list = list(files_info.items())
+    for index, (link, info) in enumerate(items_list):
         # 1. 原始审稿链接（靠左，带编号，设置为超链接）
         p1 = doc.add_paragraph()
         p1.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -204,6 +205,10 @@ def add_content_to_docx(date_str):
                     run5._element.rPr.rFonts.set(qn('w:hAnsi'), 'Times New Roman')
                     run5._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
         
+    
+        # 添加分页符（如果不是最后一个文件）
+        if index < len(items_list) - 1:
+            doc.add_page_break()
     
     # 设置段落格式：单倍行距，段前段后均为0
     for paragraph in doc.paragraphs:

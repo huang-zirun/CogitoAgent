@@ -31,6 +31,9 @@ manuscripts.json
 downloads/
 *.pdf
 *.png
+*.log
+*.json
+*.txt
 
 # IDE
 .vscode/
