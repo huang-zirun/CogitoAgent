@@ -26,8 +26,8 @@ wheels/
 # 项目特定文件
 manuscripts.json
 *.docx
-**/yymmdd/
-**/yymmdd/logs/
+[0-9]{6}/
+[0-9]{6}/logs/
 downloads/
 *.pdf
 *.png
