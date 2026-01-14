@@ -27,6 +27,7 @@ wheels/
 manuscripts.json
 *.docx
 **/yymmdd/
+**/yymmdd/logs/
 downloads/
 *.pdf
 *.png
