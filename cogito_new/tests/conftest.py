@@ -1,0 +1,22 @@
+"""
+Shared pytest configuration.
+
+Without tests/__init__.py, pytest's default 'prepend' import mode walks up
+from the test files and stops at tests/ (the first directory without
+__init__.py), inserting cogito_new/ (the parent of tests/) into sys.path[0].
+
+This means 'from utils import ...' correctly resolves to cogito_new/utils.py
+instead of the parent Cogito/utils.py.
+
+This conftest provides a belt-and-suspenders backup insertion in case pytest
+is invoked from an unexpected working directory.
+"""
+
+import sys
+from pathlib import Path
+
+# cogito_new/ — the package root for all our source modules
+_ROOT_STR = str(Path(__file__).parent.parent.resolve())
+
+if _ROOT_STR not in sys.path:
+    sys.path.insert(0, _ROOT_STR)
