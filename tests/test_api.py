@@ -23,6 +23,7 @@ class TestManuscriptsPreview:
         class FakeInputService:
             def preview_sources(self, input_mode="auto"):
                 return {
+                    "input_mode": input_mode,
                     "papers": [
                         {"source_type": "local_file", "display_name": "local.pdf", "source": "D:/x/local.pdf"}
                     ],
@@ -32,10 +33,11 @@ class TestManuscriptsPreview:
                 }
 
         monkeypatch.setattr(api_mod, "InputService", lambda: FakeInputService())
-        resp = client.get("/api/manuscripts")
+        resp = client.get("/api/manuscripts?input_mode=mixed")
         assert resp.status_code == 200
         data = resp.json()
         assert data["count"] == 1
+        assert data["input_mode"] == "mixed"
         assert data["papers"][0]["source_type"] == "local_file"
         assert data["manuscripts"] == ["local.pdf"]
 

@@ -3,11 +3,12 @@ Progress tracking system for workflow execution
 Provides real-time visibility into processing status
 Phase 5: Added activity log, reset(), and get_paper_status_list()
 """
-import asyncio
 import time
 from typing import Dict, List, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from utils import derive_paper_status, empty_paper_stages, infer_paper_stages
 
 
 @dataclass
@@ -20,9 +21,10 @@ class PaperProgress:
     display_name: str = ""
     status: str = 'pending'
     current_step: str = 'queued'
+    stages: Dict[str, str] = field(default_factory=empty_paper_stages)
     start_time: Optional[float] = None
     end_time: Optional[float] = None
-    error: Optional[str] = None
+    active_error: Optional[str] = None
 
     @property
     def duration(self) -> Optional[float]:
@@ -133,12 +135,17 @@ class ProgressTracker:
                 source = item.get("source") or item.get("url", "")
                 display_name = item.get("display_name") or item.get("filename") or source
                 url = item.get("url") or (source if source_type == "url" else display_name)
+                stages = infer_paper_stages(item)
+                status = item.get("status") or derive_paper_status(stages)
                 self.progress.papers[i] = PaperProgress(
                     paper_id=i,
                     url=url,
                     source=source,
                     source_type=source_type,
                     display_name=display_name,
+                    stages=stages,
+                    status=status,
+                    active_error=(item.get("error_log") or [None])[-1] if status == "failed" else None,
                 )
             else:
                 self.progress.papers[i] = PaperProgress(
@@ -162,12 +169,43 @@ class ProgressTracker:
             paper = self.progress.papers[paper_id]
             paper.status = 'in_progress'
             paper.start_time = time.time()
+            paper.active_error = None
             self.progress.in_progress += 1
 
     def update_step(self, paper_id: int, step: str):
         """Update the current processing step shown for a paper."""
         if paper_id in self.progress.papers:
             self.progress.papers[paper_id].current_step = step
+
+    def update_stage(self, paper_id: int, stage: str, value: str):
+        """Update one canonical stage and refresh coarse status."""
+        if paper_id not in self.progress.papers:
+            return
+        paper = self.progress.papers[paper_id]
+        paper.stages[stage] = value
+        paper.status = derive_paper_status(paper.stages)
+
+    def apply_state(self, paper_id: int, state: dict):
+        """Merge canonical paper state into the live tracker."""
+        if paper_id not in self.progress.papers:
+            return
+        paper = self.progress.papers[paper_id]
+        if state.get("stages"):
+            paper.stages = dict(state["stages"])
+        if state.get("status"):
+            paper.status = state["status"]
+        else:
+            paper.status = derive_paper_status(paper.stages)
+        if state.get("display_name"):
+            paper.display_name = state["display_name"]
+        if state.get("source") is not None:
+            paper.source = state["source"]
+        if state.get("url") is not None:
+            paper.url = state["url"] or paper.url
+        if paper.status == "failed" and state.get("error_log"):
+            paper.active_error = state["error_log"][-1]
+        elif paper.status != "failed":
+            paper.active_error = None
 
     def complete_paper(self, paper_id: int, success: bool = True,
                        error: Optional[str] = None):
@@ -178,11 +216,14 @@ class ProgressTracker:
         if paper_id not in self.progress.papers:
             return
         paper = self.progress.papers[paper_id]
-        if paper.status in ('completed', 'failed'):
+        if paper.end_time is not None:
             return  # already finalised
         paper.end_time = time.time()
-        paper.status = 'completed' if success else 'failed'
-        paper.error = error
+        if success:
+            paper.status = 'completed'
+        else:
+            paper.status = 'failed'
+        paper.active_error = None if success else error
         self.progress.in_progress = max(0, self.progress.in_progress - 1)
         if success:
             self.progress.completed += 1
@@ -226,9 +267,11 @@ class ProgressTracker:
                 "display_name":     paper.display_name or paper.url,
                 "status":           paper.status,
                 "current_step":     paper.current_step,
+                "stages":           dict(paper.stages),
                 "duration_str":     paper.duration_str,
                 "duration_seconds": paper.duration,
-                "error":            paper.error,
+                "active_error":     paper.active_error,
+                "error":            paper.active_error,
             }
             for paper in self.progress.papers.values()
         ]
@@ -239,8 +282,8 @@ class ProgressTracker:
         p = self.progress
         return (
             f"Progress: {p.completed + p.failed}/{p.total_papers} "
-            f"(✅ {p.completed} | ❌ {p.failed} | "
-            f"🔄 {p.in_progress} | ⏳ {p.pending}) "
+            f"(ok {p.completed} | failed {p.failed} | "
+            f"running {p.in_progress} | pending {p.pending}) "
             f"| {p.completion_rate:.1f}% "
             f"| Elapsed: {p.elapsed_time_str} | ETA: {p.eta_str}"
         )
@@ -254,13 +297,17 @@ class ProgressTracker:
         print("=" * 80)
         for paper_id in sorted(self.progress.papers.keys()):
             paper = self.progress.papers[paper_id]
-            icon = {'pending': '⏳', 'in_progress': '🔄',
-                    'completed': '✅', 'failed': '❌'}.get(paper.status, '❓')
+            icon = {
+                'pending': '[ ]',
+                'in_progress': '[~]',
+                'completed': '[OK]',
+                'failed': '[X]',
+            }.get(paper.status, '[?]')
             url_short = paper.url[:60] + "..." if len(paper.url) > 60 else paper.url
             print(f"{icon} Paper {paper_id:2d} | {paper.status:11s} | "
                   f"{paper.current_step:18s} | {paper.duration_str:8s} | {url_short}")
-            if paper.error:
-                print(f"              Error: {paper.error}")
+            if paper.active_error:
+                print(f"              Error: {paper.active_error}")
         print("=" * 80)
         print(self.get_summary())
         print("=" * 80 + "\n")

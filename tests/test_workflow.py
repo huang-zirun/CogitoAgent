@@ -40,11 +40,11 @@ class TestUtilsAndSchema:
         file_path.write_text("https://a.com\n\nhttps://b.com\n", encoding="utf-8")
         assert read_manuscripts_txt(str(file_path)) == ["https://a.com", "https://b.com"]
 
-    def test_load_manuscripts_json_missing_returns_v2(self, workspace_dir, monkeypatch):
+    def test_load_manuscripts_json_missing_returns_v3(self, workspace_dir, monkeypatch):
         from utils import load_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
-        assert load_manuscripts_json("260414") == {"schema_version": 2, "papers": []}
+        assert load_manuscripts_json("260414") == {"schema_version": 3, "papers": []}
 
     def test_save_and_load_manuscripts_json_roundtrip(self, workspace_dir, monkeypatch):
         from utils import load_manuscripts_json, save_manuscripts_json
@@ -66,10 +66,10 @@ class TestUtilsAndSchema:
         }
         save_manuscripts_json(payload, "260414")
         loaded = load_manuscripts_json("260414")
-        assert loaded["schema_version"] == 2
+        assert loaded["schema_version"] == 3
         assert loaded["papers"][0]["id"] == "paper_001"
 
-    def test_load_v1_json_normalizes_to_v2(self, workspace_dir, monkeypatch):
+    def test_load_v1_json_normalizes_to_v3(self, workspace_dir, monkeypatch):
         from utils import load_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
@@ -90,9 +90,10 @@ class TestUtilsAndSchema:
             encoding="utf-8",
         )
         loaded = load_manuscripts_json("260414")
-        assert loaded["schema_version"] == 2
+        assert loaded["schema_version"] == 3
         assert loaded["papers"][0]["source_type"] == "url"
         assert loaded["papers"][0]["review"] == "Looks good."
+        assert loaded["papers"][0]["stages"]["review"] == "completed"
 
 
 class TestInputService:

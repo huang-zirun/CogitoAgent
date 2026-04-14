@@ -131,14 +131,14 @@ python server.py
 
 默认地址：
 
-- 仪表盘：`http://localhost:8000/`
-- OpenAPI 文档：`http://localhost:8000/docs`
+- 仪表盘：`http://localhost:9999/`
+- OpenAPI 文档：`http://localhost:9999/docs`
 
 也可以通过环境变量覆盖监听地址：
 
 ```bash
 $env:COGITO_HOST="0.0.0.0"
-$env:COGITO_PORT="8000"
+$env:COGITO_PORT="9999"
 python server.py
 ```
 

@@ -18,6 +18,7 @@ from agents.nodes import (
     route_after_ocr,
     route_after_review
 )
+from utils import empty_paper_stages
 
 
 def create_paper_graph():
@@ -112,6 +113,7 @@ async def process_paper(url: str, paper_id: int, date_str: str) -> PaperState:
         'filename': None,
         'paper_id': paper_id,
         'date_str': date_str,
+        'stages': empty_paper_stages(),
         'status': 'pending',
         'file_path': None,
         'file_md5': None,

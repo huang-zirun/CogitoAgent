@@ -6,11 +6,11 @@ Includes retry logic with exponential backoff
 import time
 from typing import Dict, Any
 import requests
-import asyncio
 
 from core.config import config, prompts
 from core.state import ReviewResult
 from core.concurrency import llm_retry_strategy
+from services.http_client import request as outbound_request, resolve_outbound_route
 
 
 class LLMService:
@@ -91,11 +91,12 @@ class LLMService:
             }
 
             # Make API call
-            response = requests.post(
+            response = outbound_request(
+                "POST",
                 self.api_url,
                 json=payload,
                 headers=headers,
-                timeout=120  # 2 minutes
+                timeout=120,  # 2 minutes
             )
 
             duration = time.time() - start_time
@@ -156,11 +157,12 @@ class LLMService:
 
         except Exception as e:
             duration = time.time() - start_time
+            route = resolve_outbound_route(self.api_url)
             return ReviewResult(
                 success=False,
                 review=None,
                 model=None,
                 tokens=None,
                 duration=duration,
-                error=f"Review generation failed: {str(e)}"
+                error=f"Review generation failed ({route.describe()}): {str(e)}"
             )

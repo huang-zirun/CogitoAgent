@@ -1,4 +1,4 @@
-"""
+﻿"""
 FastAPI backend for Cogito Agent System.
 Provides REST API and Server-Sent Events for real-time monitoring.
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -38,18 +38,18 @@ def _build_allowed_origins() -> List[str]:
     if raw_origins:
         return [origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip()]
 
-    port = os.environ.get("COGITO_PORT", "8000").strip() or "8000"
+    port = os.environ.get("COGITO_PORT", "9999").strip() or "9999"
     return [
         f"http://127.0.0.1:{port}",
         f"http://localhost:{port}",
     ]
 
-# ── Paths ───────────────────────────────────────────────────────────────────
-_HERE = Path(__file__).parent                        # …/web/
+# 鈹€鈹€ Paths 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
+_HERE = Path(__file__).parent                        # 鈥?web/
 _TEMPLATES = _HERE / "templates"
 
 
-# ── WorkflowManager ─────────────────────────────────────────────────────────
+# 鈹€鈹€ WorkflowManager 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 class WorkflowManager:
     """Manages the current workflow execution and SSE fan-out."""
@@ -63,7 +63,7 @@ class WorkflowManager:
         self.last_result:  Optional[dict]     = None
         self._subscribers: List[asyncio.Queue] = []
 
-    # ── SSE fan-out ────────────────────────────────────────────────────────
+    # 鈹€鈹€ SSE fan-out 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
     def subscribe(self) -> asyncio.Queue:
         """Create and register a new per-client event queue."""
@@ -88,7 +88,7 @@ class WorkflowManager:
             except asyncio.QueueFull:
                 pass
 
-    # ── Workflow control ───────────────────────────────────────────────────
+    # 鈹€鈹€ Workflow control 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
     async def start_workflow(
         self,
@@ -139,7 +139,7 @@ class WorkflowManager:
                 "date_str":        result.get("date_str"),
                 "timestamp":       datetime.now().isoformat(),
             })
-            progress_tracker.log("Workflow finished successfully 🎉", "success")
+            progress_tracker.log("Workflow finished successfully", "success")
 
         except asyncio.CancelledError:
             progress_tracker.log("Workflow was stopped by user", "warning")
@@ -164,7 +164,7 @@ class WorkflowManager:
             self.current_task.cancel()
         self.is_running = False
 
-    # ── Status snapshot ────────────────────────────────────────────────────
+    # 鈹€鈹€ Status snapshot 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
     def get_status(self) -> dict:
         p   = progress_tracker.progress
@@ -172,6 +172,7 @@ class WorkflowManager:
         return {
             "is_running": self.is_running,
             "date_str":   self.date_str,
+            "input_mode": self.input_mode,
             "progress": {
                 "total":           p.total_papers,
                 "completed":       p.completed,
@@ -188,7 +189,7 @@ class WorkflowManager:
         }
 
 
-# ── App & middleware ─────────────────────────────────────────────────────────
+# 鈹€鈹€ App & middleware 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 workflow_manager = WorkflowManager()
 
@@ -207,7 +208,7 @@ app.add_middleware(
 )
 
 
-# ── Request models ───────────────────────────────────────────────────────────
+# 鈹€鈹€ Request models 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 class StartWorkflowRequest(BaseModel):
     date_str: Optional[str] = None
@@ -215,7 +216,7 @@ class StartWorkflowRequest(BaseModel):
     refresh_inputs: bool = False
 
 
-# ── Routes ───────────────────────────────────────────────────────────────────
+# 鈹€鈹€ Routes 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/")
 async def root():
@@ -223,7 +224,7 @@ async def root():
     return FileResponse(str(_TEMPLATES / "index.html"))
 
 
-# ── Workflow control ─────────────────────────────────────────────────────────
+# 鈹€鈹€ Workflow control 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.post("/api/workflow/start")
 async def start_workflow(request: StartWorkflowRequest):
@@ -258,7 +259,7 @@ async def stop_workflow():
     return {"status": "stopped"}
 
 
-# ── SSE stream ───────────────────────────────────────────────────────────────
+# 鈹€鈹€ SSE stream 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/api/events")
 async def event_stream(request: Request):
@@ -272,7 +273,7 @@ async def event_stream(request: Request):
 
     async def generator():
         try:
-            # ── Initial snapshot ──────────────────────────────────────────
+            # 鈹€鈹€ Initial snapshot 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
             status = workflow_manager.get_status()
             yield f"data: {json.dumps({'type': 'status', 'data': status})}\n\n"
 
@@ -312,15 +313,15 @@ async def event_stream(request: Request):
     )
 
 
-# ── Manuscripts ──────────────────────────────────────────────────────────────
+# 鈹€鈹€ Manuscripts 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/api/manuscripts")
-async def list_manuscripts():
-    preview = InputService().preview_sources("auto")
+async def list_manuscripts(input_mode: str = Query("auto")):
+    preview = InputService().preview_sources(input_mode)
     return preview
 
 
-# ── Configuration ────────────────────────────────────────────────────────────
+# 鈹€鈹€ Configuration 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/api/config")
 async def get_config():
@@ -342,7 +343,7 @@ async def get_config():
     }
 
 
-# ── Output files ─────────────────────────────────────────────────────────────
+# 鈹€鈹€ Output files 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/api/output")
 async def get_output():
@@ -376,7 +377,7 @@ async def get_output():
     }
 
 
-# ── Health ───────────────────────────────────────────────────────────────────
+# 鈹€鈹€ Health 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€
 
 @app.get("/api/health")
 async def health_check():
@@ -385,3 +386,4 @@ async def health_check():
         "version":   "2.0.0",
         "timestamp": datetime.now().isoformat(),
     }
+

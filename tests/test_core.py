@@ -67,6 +67,10 @@ class TestAppConfig:
     def test_manuscripts_filename(self):
         assert config.manuscripts_txt == "manuscripts.txt"
 
+    def test_outbound_proxy_defaults_to_disabled(self):
+        assert config.outbound_proxy_url == ""
+        assert config.outbound_proxy_allow_hosts == ""
+
 
 class TestPromptConfig:
     def test_system_prompt_non_empty(self):
@@ -250,6 +254,15 @@ class TestProgressTracker:
         t.update_step(1, "downloading")
         assert t.progress.papers[1].current_step == "downloading"
 
+    def test_update_stage_updates_status_payload(self):
+        t = make_tracker()
+        t.initialize(1, ["u1"])
+        t.update_stage(1, "acquire", "completed")
+        t.update_stage(1, "convert", "completed")
+        t.update_stage(1, "ocr", "completed")
+        t.update_stage(1, "review", "completed")
+        assert t.progress.papers[1].status == "completed"
+
     def test_complete_paper_success(self):
         t = make_tracker()
         t.initialize(1, ["u1"])
@@ -268,7 +281,90 @@ class TestProgressTracker:
         assert t.progress.failed == 1
         assert t.progress.completed == 0
         assert t.progress.in_progress == 0
-        assert t.progress.papers[1].error == "timed out"
+        assert t.progress.papers[1].active_error == "timed out"
+
+    def test_complete_paper_success_clears_active_error(self):
+        t = make_tracker()
+        t.initialize(1, ["u1"])
+        t.start_paper(1)
+        t.complete_paper(1, success=False, error="timed out")
+        t.reset()
+        t.initialize(1, ["u1"])
+        t.start_paper(1)
+        t.complete_paper(1, success=True)
+        assert t.progress.papers[1].active_error is None
+
+    def test_completed_paper_with_error_history_has_no_active_error(self):
+        t = make_tracker()
+        t.initialize(
+            1,
+            [
+                {
+                    "source_type": "url",
+                    "source": "https://example.com",
+                    "url": "https://example.com",
+                    "display_name": "https://example.com",
+                    "status": "completed",
+                    "stages": {
+                        "acquire": "completed",
+                        "convert": "completed",
+                        "ocr": "skipped",
+                        "review": "completed",
+                    },
+                    "error_log": ["old error"],
+                }
+            ],
+        )
+        assert t.progress.papers[1].active_error is None
+
+    def test_apply_state_failed_sets_active_error(self):
+        t = make_tracker()
+        t.initialize(1, ["u1"])
+        t.apply_state(
+            1,
+            {
+                "status": "failed",
+                "stages": {
+                    "acquire": "completed",
+                    "convert": "completed",
+                    "ocr": "failed",
+                    "review": "pending",
+                },
+                "error_log": ["ocr failed"],
+            },
+        )
+        assert t.progress.papers[1].active_error == "ocr failed"
+
+    def test_apply_state_completed_clears_stale_active_error(self):
+        t = make_tracker()
+        t.initialize(1, ["u1"])
+        t.apply_state(
+            1,
+            {
+                "status": "failed",
+                "stages": {
+                    "acquire": "completed",
+                    "convert": "completed",
+                    "ocr": "failed",
+                    "review": "pending",
+                },
+                "error_log": ["ocr failed"],
+            },
+        )
+        t.apply_state(
+            1,
+            {
+                "status": "completed",
+                "stages": {
+                    "acquire": "completed",
+                    "convert": "completed",
+                    "ocr": "skipped",
+                    "review": "completed",
+                },
+                "error_log": ["ocr failed"],
+            },
+        )
+        assert t.progress.papers[1].active_error is None
 
     def test_complete_paper_is_idempotent(self):
         """Calling complete_paper twice must not double-count."""
@@ -394,8 +490,10 @@ class TestProgressTracker:
             "url",
             "status",
             "current_step",
+            "stages",
             "duration_str",
             "duration_seconds",
+            "active_error",
             "error",
         }
         assert required.issubset(set(item.keys()))

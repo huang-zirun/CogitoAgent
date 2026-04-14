@@ -67,6 +67,13 @@
             cursor: pointer;
             font-weight: 600;
         }
+        select {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: #fff;
+            color: var(--ink);
+            padding: 7px 10px;
+        }
         button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
         button.danger { background: var(--red); border-color: var(--red); color: #fff; }
         button:disabled { opacity: .5; cursor: not-allowed; }
@@ -151,6 +158,15 @@
 
             <div class="panel">
                 <div class="panel-title">Manuscripts</div>
+                <div class="row" style="margin-bottom: 10px;">
+                    <label for="inputMode" class="muted">Mode</label>
+                    <select id="inputMode" onchange="changeInputMode(this.value)">
+                        <option value="auto">auto</option>
+                        <option value="txt">txt</option>
+                        <option value="folder">folder</option>
+                        <option value="mixed">mixed</option>
+                    </select>
+                </div>
                 <p id="msCount" class="muted" style="margin-bottom: 10px;">Loading...</p>
                 <div id="msList" class="list"><div class="list-item">Loading...</div></div>
             </div>
@@ -207,11 +223,8 @@
         let sseSource = null;
         let reconnectTimer = null;
         const displayedLogKeys = new Set();
-
-        const STEP_IDX = {
-            queued: -1, downloading: 0, downloaded: 0, converting: 1, converted: 1,
-            extracting_text: 2, text_extracted: 2, reviewing: 3, saving: 3, completed: 3, failed: -2
-        };
+        let currentInputMode = "auto";
+        const STEP_FIELDS = ["acquire", "convert", "ocr", "review"];
         const STEP_LABELS = ["Download", "Convert", "OCR", "Review"];
         const STATUS_LABELS = { idle: "Idle", running: "Running", completed: "Completed", failed: "Failed" };
 
@@ -249,11 +262,16 @@
 
         function updateUI(status) {
             isRunning = Boolean(status.is_running);
+            if (isRunning && status.input_mode) {
+                currentInputMode = status.input_mode;
+                document.getElementById("inputMode").value = currentInputMode;
+            }
             updateButtons();
             if (isRunning) setWorkflowStatus("running");
             updateProgress(status.progress || {});
             updateConcurrency(status.concurrency || {});
             updatePapers(status.papers || []);
+            syncManuscriptsPanel(status);
             syncActivityLog(status.activity_log || []);
             if (status.date_str) {
                 document.getElementById("dateBadge").textContent = "Date: " + status.date_str;
@@ -271,6 +289,7 @@
         function updateButtons() {
             document.getElementById("startBtn").disabled = isRunning;
             document.getElementById("stopBtn").disabled = !isRunning;
+            document.getElementById("inputMode").disabled = isRunning;
         }
 
         function updateProgress(p) {
@@ -312,27 +331,42 @@
         function renderPaperCard(paper) {
             const status = paper.status || "pending";
             const states = getStepStates(paper);
-            const url = paper.url || "";
-            const shortUrl = url.length > 100 ? url.slice(0, 97) + "..." : url;
+            const displayName = paper.display_name || paper.url || paper.source || "";
+            const sourceType = paper.source_type === "local_file" ? "Local PDF" : "URL";
+            const secondary = paper.source_type === "local_file" ? paper.source || "" : paper.url || paper.source || "";
+            const shortSecondary = secondary.length > 100 ? secondary.slice(0, 97) + "..." : secondary;
             return '<div class="paper-card ' + esc(status) + '">' +
                 '<div class="paper-head"><span>Paper #' + esc(paper.paper_id || "-") + '</span><span class="badge">' + esc(status) + '</span></div>' +
-                '<div class="muted" title="' + esc(url) + '" style="margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">' + esc(shortUrl) + '</div>' +
+                '<div style="margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">' + esc(displayName) + '</div>' +
+                '<div class="muted" title="' + esc(secondary) + '" style="margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">' + esc(sourceType + (shortSecondary ? " | " + shortSecondary : "")) + '</div>' +
                 '<div class="pipeline">' + states.map((state, idx) => '<span class="step ' + state + '">' + STEP_LABELS[idx] + '</span>').join("") + '</div>' +
-                (paper.error ? '<div class="muted" style="color: var(--red); margin-top: 8px;">' + esc(String(paper.error).slice(0, 180)) + '</div>' : '') +
+                (paper.active_error ? '<div class="muted" style="color: var(--red); margin-top: 8px;">' + esc(String(paper.active_error).slice(0, 180)) + '</div>' : '') +
             '</div>';
         }
 
         function getStepStates(paper) {
-            const currentIdx = STEP_IDX[paper.current_step] !== undefined ? STEP_IDX[paper.current_step] : -1;
-            const failed = paper.status === "failed";
-            const done = paper.current_step === "completed";
-            return STEP_LABELS.map((_, idx) => {
-                if (done) return "done";
-                if (failed && idx === currentIdx) return "failed";
-                if (idx < currentIdx) return "done";
-                if (idx === currentIdx) return "active";
+            const stages = paper.stages || {};
+            return STEP_FIELDS.map((field) => {
+                const value = stages[field] || "pending";
+                if (value === "completed" || value === "skipped") return "done";
+                if (value === "running") return "active";
+                if (value === "failed") return "failed";
                 return "";
             });
+        }
+
+        function syncManuscriptsPanel(status) {
+            if (!status.is_running) return;
+            const papers = status.papers || [];
+            if (!papers.length) return;
+            renderManuscriptList(
+                papers.map((paper) => ({
+                    display_name: paper.display_name || paper.url || paper.source || "",
+                    source_type: paper.source_type || "url",
+                    source: paper.source || paper.url || ""
+                })),
+                "Current batch (" + (status.input_mode || currentInputMode) + ")"
+            );
         }
 
         function syncActivityLog(entries) {
@@ -357,7 +391,11 @@
 
         async function startWorkflow() {
             try {
-                const resp = await fetch("/api/workflow/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+                const resp = await fetch("/api/workflow/start", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ input_mode: currentInputMode })
+                });
                 if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || "Start failed");
                 setWorkflowStatus("running");
             } catch (e) {
@@ -388,20 +426,35 @@
         }
 
         async function loadManuscripts() {
+            try {
+                const resp = await fetch("/api/manuscripts?input_mode=" + encodeURIComponent(currentInputMode));
+                if (!resp.ok) throw new Error("HTTP " + resp.status);
+                const data = await resp.json();
+                renderManuscriptList(data.papers || [], "Preview (" + (data.input_mode || currentInputMode) + ")");
+            } catch (e) {
+                document.getElementById("msCount").textContent = "Could not load manuscripts";
+                document.getElementById("msList").innerHTML = '<div class="list-item">Could not load manuscripts.</div>';
+            }
+        }
+
+        function renderManuscriptList(items, label) {
             const countEl = document.getElementById("msCount");
             const listEl = document.getElementById("msList");
-            try {
-                const resp = await fetch("/api/manuscripts");
-                if (!resp.ok) throw new Error("HTTP " + resp.status);
-                const items = (await resp.json()).manuscripts || [];
-                countEl.textContent = items.length + " manuscripts found";
-                listEl.innerHTML = items.length
-                    ? items.map((url) => '<div class="list-item" title="' + esc(url) + '">' + esc(url) + '</div>').join("")
-                    : '<div class="list-item">No manuscripts found.</div>';
-            } catch (e) {
-                countEl.textContent = "Could not load manuscripts";
-                listEl.innerHTML = '<div class="list-item">Could not load manuscripts.</div>';
-            }
+            countEl.textContent = (label || "Preview") + " | " + items.length + " manuscript(s)";
+            listEl.innerHTML = items.length
+                ? items.map((item) => {
+                    const name = item.display_name || item.source || "";
+                    const sourceType = item.source_type === "local_file" ? "Local PDF" : "URL";
+                    const detail = item.source_type === "local_file" ? (item.source || "") : (item.source || item.display_name || "");
+                    const title = detail ? name + " | " + detail : name;
+                    return '<div class="list-item" title="' + esc(title) + '">' + esc(sourceType + " | " + name) + '</div>';
+                }).join("")
+                : '<div class="list-item">No manuscripts found.</div>';
+        }
+
+        function changeInputMode(value) {
+            currentInputMode = value;
+            if (!isRunning) loadManuscripts();
         }
 
         async function fetchOutput() {

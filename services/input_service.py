@@ -120,6 +120,7 @@ class InputService:
         """Preview currently discoverable inputs without mutating the batch."""
         sources = self.collect_sources(input_mode)
         return {
+            "input_mode": input_mode,
             "papers": sources,
             "count": len(sources),
             "source_counts": {

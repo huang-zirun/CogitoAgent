@@ -14,11 +14,12 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, MutableMapping, Union
 
 from core.config import config
-from core.state import PaperRecord, PaperState
+from core.state import PaperRecord, PaperState, PaperStages, StageStatus
 from filelock import FileLock
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+STAGE_ORDER = ("acquire", "convert", "ocr", "review")
 
 
 def get_date_string() -> str:
@@ -73,6 +74,79 @@ def empty_manuscripts_data() -> Dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "papers": []}
 
 
+def empty_paper_stages() -> PaperStages:
+    """Return a fresh pending stage map."""
+    return {
+        "acquire": "pending",
+        "convert": "pending",
+        "ocr": "pending",
+        "review": "pending",
+    }
+
+
+def derive_paper_status(stages: PaperStages) -> str:
+    """Derive the coarse paper status from canonical stage state."""
+    values = list(stages.values())
+    if any(value == "failed" for value in values):
+        return "failed"
+    if stages["review"] == "completed":
+        return "completed"
+    if any(value == "running" for value in values):
+        return "in_progress"
+    if any(value in {"completed", "skipped"} for value in values):
+        return "in_progress"
+    return "pending"
+
+
+def infer_paper_stages(paper: Dict[str, Any]) -> PaperStages:
+    """Infer canonical stage state from legacy persisted fields."""
+    raw = paper.get("stages") or {}
+    stages = empty_paper_stages()
+
+    for stage in STAGE_ORDER:
+        value = raw.get(stage)
+        if value in {"pending", "running", "completed", "failed", "skipped"}:
+            stages[stage] = value
+
+    has_file = bool(
+        paper.get("file_path")
+        or paper.get("filename")
+        or paper.get("md5")
+        or paper.get("file_size")
+        or paper.get("source_type") == "local_file"
+    )
+    has_image = bool(paper.get("image_path") or paper.get("png_filename"))
+    has_ocr = bool(paper.get("ocr_content"))
+    has_review = bool(paper.get("review") or paper.get("review_content"))
+
+    if stages["acquire"] == "pending" and (has_file or has_image or has_ocr or has_review):
+        stages["acquire"] = "completed"
+    if stages["convert"] == "pending":
+        if has_image:
+            stages["convert"] = "completed"
+        elif has_ocr or has_review:
+            stages["convert"] = "skipped"
+    if stages["ocr"] == "pending":
+        if has_ocr:
+            stages["ocr"] = "completed"
+        elif has_review:
+            stages["ocr"] = "skipped"
+    if stages["review"] == "pending" and has_review:
+        stages["review"] = "completed"
+
+    if paper.get("status") == "failed":
+        if stages["review"] in {"pending", "running"} and stages["ocr"] in {"completed", "skipped"}:
+            stages["review"] = "failed"
+        elif stages["ocr"] in {"pending", "running"} and stages["convert"] in {"completed", "skipped"}:
+            stages["ocr"] = "failed"
+        elif stages["convert"] in {"pending", "running"} and stages["acquire"] == "completed":
+            stages["convert"] = "failed"
+        elif stages["acquire"] in {"pending", "running"}:
+            stages["acquire"] = "failed"
+
+    return stages
+
+
 def _set_if_present(target: MutableMapping[str, Any], key: str, value: Any) -> None:
     if value is not None:
         target[key] = value
@@ -119,13 +193,15 @@ def _normalize_paper_record(
         or os.path.basename(source)
         or _paper_id(index)
     )
+    stages = infer_paper_stages(paper)
 
     normalized: PaperRecord = {
         "id": paper.get("id") or _paper_id(index),
         "source_type": source_type,
         "source": source,
         "display_name": display_name,
-        "status": paper.get("status", "pending"),
+        "stages": stages,
+        "status": derive_paper_status(stages),
         "error_log": list(paper.get("error_log", [])),
     }
     if source_type == "url":
@@ -320,6 +396,7 @@ def paper_record_to_state(paper: PaperRecord, paper_id: int, date_str: str) -> P
     png_filename = paper.get("png_filename")
     if not image_path and png_filename:
         image_path = os.path.join(date_str, png_filename)
+    stages = infer_paper_stages(paper)
 
     state: PaperState = {
         "id": paper.get("id") or _paper_id(paper_id),
@@ -330,7 +407,8 @@ def paper_record_to_state(paper: PaperRecord, paper_id: int, date_str: str) -> P
         "filename": filename,
         "paper_id": paper_id,
         "date_str": date_str,
-        "status": paper.get("status", "pending"),
+        "stages": stages,
+        "status": paper.get("status") or derive_paper_status(stages),
         "file_path": file_path,
         "file_md5": paper.get("md5"),
         "file_size": paper.get("file_size"),
@@ -376,6 +454,7 @@ def upsert_paper_from_state(data: Dict[str, Any], state: PaperState) -> Dict[str
             "source_type": state.get("source_type", "url"),
             "source": state.get("source") or state.get("url", ""),
             "display_name": state.get("display_name") or state.get("source") or "",
+            "stages": empty_paper_stages(),
             "status": "pending",
             "error_log": [],
         }
@@ -418,7 +497,9 @@ def upsert_paper_from_state(data: Dict[str, Any], state: PaperState) -> Dict[str
         if state.get(state_key) is not None:
             target[record_key] = state[state_key]
 
-    target["status"] = state.get("status", target.get("status", "unknown"))
+    stages = state.get("stages") or infer_paper_stages(target)
+    target["stages"] = stages
+    target["status"] = derive_paper_status(stages)
     if state.get("error_log"):
         target["error_log"] = list(state["error_log"])
 

@@ -11,7 +11,7 @@ from agents.paper_graph import paper_graph
 from core.progress import progress_tracker
 from core.state import PaperRecord, PaperState, WorkflowState
 from services import ExportService, InputService
-from utils import load_manuscripts_json, paper_record_to_state
+from utils import derive_paper_status, load_manuscripts_json, paper_record_to_state
 
 
 def initialize_node(state: WorkflowState) -> Dict[str, Any]:
@@ -95,13 +95,16 @@ async def process_paper_node(state: PaperState) -> Dict[str, Any]:
         duration = time.time() - start_time
         final_result = {**result, "duration": duration}
 
-        status = final_result.get("status", "unknown")
+        stages = final_result.get("stages")
+        status = derive_paper_status(stages) if stages else final_result.get("status", "unknown")
         success = status == "completed"
         error_msg = None
         if not success and final_result.get("error_log"):
             error_msg = final_result["error_log"][-1]
 
         progress_tracker.complete_paper(paper_id, success=success, error=error_msg)
+        progress_tracker.apply_state(paper_id, {**final_result, "status": status})
+        final_result["status"] = status
 
         if success:
             progress_tracker.log(

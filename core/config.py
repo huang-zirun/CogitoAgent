@@ -68,6 +68,10 @@ class AppConfig(BaseSettings):
     ocr_timeout: int = 300  # 5 minutes for large PDFs
     ocr_save_images: bool = True  # Save extracted images from PDFs
 
+    # Outbound HTTP proxy policy
+    outbound_proxy_url: str = ""
+    outbound_proxy_allow_hosts: str = ""
+
     # Logging
     log_level: str = "INFO"
     log_dir_name: str = "logs"

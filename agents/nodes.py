@@ -11,7 +11,14 @@ from core.concurrency import concurrency_manager
 from core.progress import progress_tracker
 from core.state import PaperState
 from services import DownloadService, LLMService, OCRService
-from utils import calculate_md5, update_manuscripts_json, upsert_paper_from_state
+from utils import (
+    calculate_md5,
+    derive_paper_status,
+    empty_paper_stages,
+    infer_paper_stages,
+    update_manuscripts_json,
+    upsert_paper_from_state,
+)
 
 
 def _resolved_file_path(state: PaperState) -> str:
@@ -35,6 +42,40 @@ def _resolved_image_path(state: PaperState) -> str:
     return ""
 
 
+def _state_stages(state: PaperState) -> Dict[str, str]:
+    stages = state.get("stages")
+    if stages:
+        return dict(stages)
+    return dict(infer_paper_stages(state))
+
+
+def _set_stage(
+    state: PaperState,
+    paper_id: int,
+    stage: str,
+    value: str,
+    *,
+    step: str | None = None,
+    status: str | None = None,
+    error_msg: str | None = None,
+    **extra: Any,
+) -> Dict[str, Any]:
+    stages = _state_stages(state)
+    stages[stage] = value
+    progress_tracker.update_stage(paper_id, stage, value)
+    if step:
+        progress_tracker.update_step(paper_id, step)
+
+    result: Dict[str, Any] = {
+        "stages": stages,
+        "status": status or derive_paper_status(stages),
+    }
+    if error_msg:
+        result["error_log"] = state.get("error_log", []) + [error_msg]
+    result.update(extra)
+    return result
+
+
 async def download_node(state: PaperState) -> Dict[str, Any]:
     """
     Acquire the PDF for a paper.
@@ -47,23 +88,26 @@ async def download_node(state: PaperState) -> Dict[str, Any]:
     paper_id = state["paper_id"]
 
     progress_tracker.update_step(paper_id, "downloading")
+    progress_tracker.update_stage(paper_id, "acquire", "running")
 
     file_path = _resolved_file_path(state)
     if file_path and os.path.exists(file_path):
-        return {
-            "status": "downloaded",
-            "file_path": file_path,
-            "filename": os.path.basename(file_path),
-            "file_md5": state.get("file_md5") or calculate_md5(file_path),
-            "file_size": state.get("file_size") or os.path.getsize(file_path),
-        }
+        return _set_stage(
+            state,
+            paper_id,
+            "acquire",
+            "completed",
+            step="downloading",
+            status="downloaded",
+            file_path=file_path,
+            filename=os.path.basename(file_path),
+            file_md5=state.get("file_md5") or calculate_md5(file_path),
+            file_size=state.get("file_size") or os.path.getsize(file_path),
+        )
 
     if source_type == "local_file":
         error_msg = "Local PDF is missing from the batch directory"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "acquire", "failed", step="downloading", error_msg=error_msg)
 
     try:
         async with concurrency_manager.acquire_download():
@@ -77,26 +121,25 @@ async def download_node(state: PaperState) -> Dict[str, Any]:
             )
 
         if result["success"]:
-            return {
-                "status": "downloaded",
-                "file_path": result["file_path"],
-                "filename": os.path.basename(result["file_path"]),
-                "file_md5": result["md5"],
-                "file_size": result["size_bytes"],
-            }
+            return _set_stage(
+                state,
+                paper_id,
+                "acquire",
+                "completed",
+                step="downloading",
+                status="downloaded",
+                file_path=result["file_path"],
+                filename=os.path.basename(result["file_path"]),
+                file_md5=result["md5"],
+                file_size=result["size_bytes"],
+            )
 
         error_msg = f"Download failed: {result['error']}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "acquire", "failed", step="downloading", error_msg=error_msg)
 
     except Exception as exc:
         error_msg = f"Download node exception: {exc}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "acquire", "failed", step="downloading", error_msg=error_msg)
 
 
 async def convert_node(state: PaperState) -> Dict[str, Any]:
@@ -107,21 +150,24 @@ async def convert_node(state: PaperState) -> Dict[str, Any]:
 
     paper_id = state["paper_id"]
     progress_tracker.update_step(paper_id, "converting")
+    progress_tracker.update_stage(paper_id, "convert", "running")
 
     file_path = _resolved_file_path(state)
     if not file_path or not os.path.exists(file_path):
         error_msg = "Cannot convert: PDF file not found"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "convert", "failed", step="converting", error_msg=error_msg)
 
     image_path = _resolved_image_path(state)
     if image_path and os.path.exists(image_path):
-        return {
-            "status": "converted",
-            "image_path": image_path,
-        }
+        return _set_stage(
+            state,
+            paper_id,
+            "convert",
+            "completed",
+            step="converted",
+            status="converted",
+            image_path=image_path,
+        )
 
     try:
         loop = asyncio.get_running_loop()
@@ -137,27 +183,25 @@ async def convert_node(state: PaperState) -> Dict[str, Any]:
 
         if not images:
             error_msg = "No images extracted from PDF"
-            return {
-                "status": "failed",
-                "error_log": state.get("error_log", []) + [error_msg],
-            }
+            return _set_stage(state, paper_id, "convert", "failed", step="converting", error_msg=error_msg)
 
         ensure_path = Path(state["date_str"])
         ensure_path.mkdir(parents=True, exist_ok=True)
         image_path = _resolved_image_path(state)
         await loop.run_in_executor(None, images[0].save, image_path, "PNG")
-        progress_tracker.update_step(paper_id, "converted")
-        return {
-            "status": "converted",
-            "image_path": image_path,
-        }
+        return _set_stage(
+            state,
+            paper_id,
+            "convert",
+            "completed",
+            step="converted",
+            status="converted",
+            image_path=image_path,
+        )
 
     except Exception as exc:
         error_msg = f"Conversion failed: {exc}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "convert", "failed", step="converting", error_msg=error_msg)
 
 
 async def ocr_node(state: PaperState) -> Dict[str, Any]:
@@ -169,27 +213,28 @@ async def ocr_node(state: PaperState) -> Dict[str, Any]:
     """
     paper_id = state["paper_id"]
     progress_tracker.update_step(paper_id, "extracting_text")
+    progress_tracker.update_stage(paper_id, "ocr", "running")
 
     if state.get("review_content"):
-        progress_tracker.update_step(paper_id, "completed")
-        return {"status": "completed"}
+        return _set_stage(state, paper_id, "ocr", "skipped", step="reviewing")
 
     if state.get("ocr_content"):
-        progress_tracker.update_step(paper_id, "text_extracted")
-        return {
-            "status": "text_extracted",
-            "ocr_content": state["ocr_content"],
-            "ocr_pages": state.get("ocr_pages"),
-            "ocr_duration": state.get("ocr_duration"),
-        }
+        return _set_stage(
+            state,
+            paper_id,
+            "ocr",
+            "completed",
+            step="text_extracted",
+            status="text_extracted",
+            ocr_content=state["ocr_content"],
+            ocr_pages=state.get("ocr_pages"),
+            ocr_duration=state.get("ocr_duration"),
+        )
 
     file_path = _resolved_file_path(state)
     if not file_path or not os.path.exists(file_path):
         error_msg = "Cannot extract text: PDF file not found"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "ocr", "failed", step="extracting_text", error_msg=error_msg)
 
     try:
         async with concurrency_manager.acquire_ocr():
@@ -197,26 +242,24 @@ async def ocr_node(state: PaperState) -> Dict[str, Any]:
             result = await service.extract_text_async(file_path, truncate_refs=True)
 
         if result["success"]:
-            progress_tracker.update_step(paper_id, "text_extracted")
-            return {
-                "status": "text_extracted",
-                "ocr_content": result["content"],
-                "ocr_pages": result["pages"],
-                "ocr_duration": result["duration"],
-            }
+            return _set_stage(
+                state,
+                paper_id,
+                "ocr",
+                "completed",
+                step="text_extracted",
+                status="text_extracted",
+                ocr_content=result["content"],
+                ocr_pages=result["pages"],
+                ocr_duration=result["duration"],
+            )
 
         error_msg = f"OCR failed: {result['error']}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "ocr", "failed", step="extracting_text", error_msg=error_msg)
 
     except Exception as exc:
         error_msg = f"OCR node exception: {exc}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "ocr", "failed", step="extracting_text", error_msg=error_msg)
 
 
 async def review_node(state: PaperState) -> Dict[str, Any]:
@@ -225,18 +268,23 @@ async def review_node(state: PaperState) -> Dict[str, Any]:
     """
     paper_id = state["paper_id"]
     progress_tracker.update_step(paper_id, "reviewing")
+    progress_tracker.update_stage(paper_id, "review", "running")
 
     if state.get("review_content"):
-        progress_tracker.update_step(paper_id, "completed")
-        return {"status": "completed", "review_content": state["review_content"]}
+        return _set_stage(
+            state,
+            paper_id,
+            "review",
+            "completed",
+            step="completed",
+            status="completed",
+            review_content=state["review_content"],
+        )
 
     ocr_content = state.get("ocr_content")
     if not ocr_content:
         error_msg = "Cannot review: No OCR content available"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "review", "failed", step="reviewing", error_msg=error_msg)
 
     try:
         async with concurrency_manager.acquire_llm():
@@ -244,26 +292,24 @@ async def review_node(state: PaperState) -> Dict[str, Any]:
             result = await service.generate_review_async(ocr_content)
 
         if result["success"]:
-            progress_tracker.update_step(paper_id, "completed")
-            return {
-                "status": "completed",
-                "review_content": result["review"],
-                "llm_tokens": result["tokens"],
-                "llm_model": result["model"],
-            }
+            return _set_stage(
+                state,
+                paper_id,
+                "review",
+                "completed",
+                step="completed",
+                status="completed",
+                review_content=result["review"],
+                llm_tokens=result["tokens"],
+                llm_model=result["model"],
+            )
 
         error_msg = f"Review generation failed: {result['error']}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "review", "failed", step="reviewing", error_msg=error_msg)
 
     except Exception as exc:
         error_msg = f"Review node exception: {exc}"
-        return {
-            "status": "failed",
-            "error_log": state.get("error_log", []) + [error_msg],
-        }
+        return _set_stage(state, paper_id, "review", "failed", step="reviewing", error_msg=error_msg)
 
 
 async def save_node(state: PaperState) -> Dict[str, Any]:
@@ -272,7 +318,6 @@ async def save_node(state: PaperState) -> Dict[str, Any]:
     """
     date_str = state["date_str"]
     paper_id = state["paper_id"]
-    progress_tracker.update_step(paper_id, "saving")
 
     try:
         loop = asyncio.get_running_loop()
@@ -282,11 +327,15 @@ async def save_node(state: PaperState) -> Dict[str, Any]:
             date_str,
             lambda data: upsert_paper_from_state(data, state),
         )
-        return {"status": state.get("status", "completed")}
+        return {
+            "stages": _state_stages(state),
+            "status": derive_paper_status(_state_stages(state)),
+        }
 
     except Exception as exc:
         error_msg = f"Save failed: {exc}"
         return {
+            "stages": _state_stages(state),
             "status": "failed",
             "error_log": state.get("error_log", []) + [error_msg],
         }

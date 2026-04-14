@@ -7,6 +7,17 @@ from typing import TypedDict, Optional, List, Dict, Any, Literal, Annotated
 
 SourceType = Literal["url", "local_file"]
 InputMode = Literal["auto", "txt", "folder", "mixed"]
+StageName = Literal["acquire", "convert", "ocr", "review"]
+StageStatus = Literal["pending", "running", "completed", "failed", "skipped"]
+
+
+class PaperStages(TypedDict):
+    """Canonical per-paper stage state."""
+
+    acquire: StageStatus
+    convert: StageStatus
+    ocr: StageStatus
+    review: StageStatus
 
 
 class ManuscriptSource(TypedDict, total=False):
@@ -36,6 +47,7 @@ class PaperRecord(TypedDict, total=False):
     image_path: str
     ocr_content: str
     review: str
+    stages: PaperStages
     status: str
     error_log: List[str]
     retry_count: int
@@ -59,8 +71,10 @@ class PaperState(TypedDict, total=False):
     date_str: str
 
     # Processing state
+    stages: PaperStages
     status: Literal[
         'pending',
+        'in_progress',
         'downloading',
         'downloaded',
         'converting',
