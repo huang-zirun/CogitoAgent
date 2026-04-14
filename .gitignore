@@ -51,6 +51,8 @@ Thumbs.db
 
 # 环境变量文件
 .env
+.env.*
+!.env.example
 
 # WebDriver Manager 本地缓存（自动生成，无需提交）
 .wdm_cache/
