@@ -1,66 +1,97 @@
 """
-主程序：自动化审稿系统
+Main entry point for Cogito Agent System (CLI)
+Uses Master Graph for orchestrating the entire workflow
+
+Can be run from either:
+  python main.py
+  python -m main
 """
+
+import asyncio
 import sys
-import os
-from module1_init import initialize_project
-from module2_download import download_all_pdfs
-from module3_extract_png import extract_all_pdfs_to_png
-from module4_review import generate_reviews_for_all
-from module5_docx_export import add_content_to_docx
-from module_logger import get_workflow_logger
-import utils
+from pathlib import Path
+
+# Keep console output readable on Windows shells that still default to GBK.
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+# Ensure the repository root is on sys.path so imports of core/, agents/,
+# services/ and utils work regardless of the launch directory.
+sys.path.insert(0, str(Path(__file__).parent))
+
+from agents import run_workflow
+from core.config import config
+
+from utils import get_date_string
 
 
-def main():
-    """主函数"""
+async def main():
+    """Main workflow using Master Graph"""
     print("=" * 60)
-    print("自动化审稿系统")
+    print("Cogito Agent System - Automated Peer Review")
+    print("Powered by LangGraph Multi-Agent Architecture")
     print("=" * 60)
-    
-    # 功能1：初始化项目
-    print("\n【功能1】初始化项目结构...")
-    result = initialize_project()
-    if not result:
-        print("初始化失败，程序退出")
-        return
-    
-    date_str, links = result
-    
-    # 功能2：下载PDF文件
-    print("\n【功能2】下载PDF文件...")
-    manuscripts_data = download_all_pdfs(date_str, links)
-    
-    # 功能3：提取PNG图片
-    print("\n【功能3】提取PDF第一页为PNG...")
-    extract_all_pdfs_to_png(date_str)
-    
-    # 功能4：生成审稿意见
-    print("\n【功能4】生成审稿意见...")
-    generate_reviews_for_all(date_str)
-    
-    # 功能5：生成docx文件
-    print("\n【功能5】生成docx文件...")
-    add_content_to_docx(date_str)
-    
+
+    # Get current date
+    date_str = get_date_string()
+    print(f"\nWorkflow Date: {date_str}")
+    print(f"AI Provider: {config.ai_provider}")
+    print(f"Max Concurrent Downloads: {config.max_concurrent_downloads}")
+    print(f"Max Concurrent OCR: {config.max_concurrent_ocr}")
+    print(f"Max Concurrent LLM: {config.max_concurrent_llm}")
+
     print("\n" + "=" * 60)
-    print("所有功能执行完成！")
+    print("Starting Master Workflow Graph...")
     print("=" * 60)
-    
-    # 提示日志位置
-    log_dir = os.path.join(date_str, "logs")
-    if os.path.exists(log_dir):
-        print(f"\n日志文件已保存到：{log_dir}")
+
+    try:
+        # Run the master workflow
+        result = await run_workflow(date_str)
+
+        # Display final results
+        print("\n" + "=" * 60)
+        print("Workflow Complete!")
+        print("=" * 60)
+
+        print(f"\nStatus: {result['status']}")
+        print(f"Total Papers: {result['total_count']}")
+        print(f"✅ Completed: {result['completed_count']}")
+        print(f"❌ Failed: {result['failed_count']}")
+
+        if result.get("errors"):
+            print(f"\n⚠️  Errors encountered:")
+            for error in result["errors"]:
+                print(f"   - {error}")
+
+        # Show output location
+        print(f"\n📁 Output Location: {date_str}/")
+        print(f"   - manuscripts.json: Batch metadata and reviews")
+        print(f"   - {date_str}.docx: Final review document")
+        print(f"   - *.pdf: Batch PDF files")
+        print(f"   - *.png: First page images")
+
+        print("\n" + "=" * 60)
+
+        # Return exit code based on success
+        if result["status"] == "completed":
+            return 0
+        else:
+            return 1
+
+    except KeyboardInterrupt:
+        print("\n\n⚠️  Workflow interrupted by user")
+        return 130
+
+    except Exception as e:
+        print(f"\n\n❌ Fatal Error: {e}")
+        import traceback
+
+        traceback.print_exc()
+        return 1
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except KeyboardInterrupt:
-        print("\n\n程序被用户中断")
-        sys.exit(0)
-    except Exception as e:
-        print(f"\n\n程序执行出错：{e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+    exit_code = asyncio.run(main())
+    exit(exit_code)

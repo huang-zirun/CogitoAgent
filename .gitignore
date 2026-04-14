@@ -9,6 +9,7 @@ venv/
 .venv/
 ENV/
 .pytest_cache/
+pytest-cache-files-*/
 build/
 develop-eggs/
 dist/
@@ -26,16 +27,15 @@ wheels/
 *.egg
 
 # 项目特定文件
-manuscripts.json
+*.lock
+/manuscripts.json
 *.docx
-[0-9]{6}/
-[0-9]{6}/logs/
 downloads/
-*.pdf
-*.png
 *.log
-*.json
-*.txt
+**/[0-9][0-9][0-9][0-9][0-9][0-9]/
+/manuscripts/*.pdf
+*.pdf
+/tests/_runtime_tmp/
 
 # IDE
 .vscode/
