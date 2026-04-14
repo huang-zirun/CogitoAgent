@@ -19,6 +19,7 @@ class AppConfig(BaseSettings):
     # Date and file paths
     date_format: str = "%y%m%d"
     manuscripts_txt: str = "manuscripts.txt"
+    manuscripts_dir: str = "manuscripts"
     manuscripts_json: str = "manuscripts.json"
 
     # Download configuration

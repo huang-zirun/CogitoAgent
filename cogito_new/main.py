@@ -61,9 +61,9 @@ async def main():
 
         # Show output location
         print(f"\n📁 Output Location: {date_str}/")
-        print(f"   - manuscripts.json: Metadata and reviews")
+        print(f"   - manuscripts.json: Batch metadata and reviews")
         print(f"   - {date_str}.docx: Final review document")
-        print(f"   - *.pdf: Downloaded papers")
+        print(f"   - *.pdf: Batch PDF files")
         print(f"   - *.png: First page images")
 
         print("\n" + "=" * 60)

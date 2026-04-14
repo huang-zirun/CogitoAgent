@@ -1,168 +1,179 @@
 """
-Export Service for generating Word documents with reviews
-Refactored from module5_docx_export.py
+Export Service for generating Word documents with reviews.
 """
+
 import os
-from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any, Dict
+
 from docx import Document
-from docx.shared import Pt, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Inches, Pt
 from PIL import Image
 
-# A4 content width: 8.27" - 2" margins = 6.27", leave margin -> 6.2"
 A4_CONTENT_WIDTH_INCHES = 6.2
+FILENAME_LABEL = "\u6587\u6863\u540d\uff1a"
 
 
 class ExportService:
-    """Service for generating Word documents with manuscript reviews"""
+    """Service for generating Word documents with manuscript reviews."""
 
     def add_hyperlink(self, paragraph, text: str, url: str):
-        """Add hyperlink to paragraph"""
+        """Add hyperlink to paragraph."""
         part = paragraph.part
         r_id = part.relate_to(
             url,
-            'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink',
-            is_external=True
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+            is_external=True,
         )
 
-        hyperlink = OxmlElement('w:hyperlink')
-        hyperlink.set(qn('r:id'), r_id)
+        hyperlink = OxmlElement("w:hyperlink")
+        hyperlink.set(qn("r:id"), r_id)
 
-        new_run = OxmlElement('w:r')
-        rPr = OxmlElement('w:rPr')
+        new_run = OxmlElement("w:r")
+        r_pr = OxmlElement("w:rPr")
 
-        # Font settings
-        rFonts = OxmlElement('w:rFonts')
-        rFonts.set(qn('w:ascii'), 'Times New Roman')
-        rFonts.set(qn('w:hAnsi'), 'Times New Roman')
-        rFonts.set(qn('w:eastAsia'), '宋体')
-        rPr.append(rFonts)
+        r_fonts = OxmlElement("w:rFonts")
+        r_fonts.set(qn("w:ascii"), "Times New Roman")
+        r_fonts.set(qn("w:hAnsi"), "Times New Roman")
+        r_fonts.set(qn("w:eastAsia"), "\u5b8b\u4f53")
+        r_pr.append(r_fonts)
 
-        # Font size (12pt = 24 half-points)
-        sz = OxmlElement('w:sz')
-        sz.set(qn('w:val'), '24')
-        rPr.append(sz)
-        szCs = OxmlElement('w:szCs')
-        szCs.set(qn('w:val'), '24')
-        rPr.append(szCs)
+        size = OxmlElement("w:sz")
+        size.set(qn("w:val"), "24")
+        r_pr.append(size)
+        size_cs = OxmlElement("w:szCs")
+        size_cs.set(qn("w:val"), "24")
+        r_pr.append(size_cs)
 
-        # Blue color
-        color = OxmlElement('w:color')
-        color.set(qn('w:val'), '0000FF')
-        rPr.append(color)
+        color = OxmlElement("w:color")
+        color.set(qn("w:val"), "0000FF")
+        r_pr.append(color)
 
-        # Underline
-        u = OxmlElement('w:u')
-        u.set(qn('w:val'), 'single')
-        rPr.append(u)
+        underline = OxmlElement("w:u")
+        underline.set(qn("w:val"), "single")
+        r_pr.append(underline)
 
-        new_run.append(rPr)
+        new_run.append(r_pr)
 
-        # Add text
-        text_elem = OxmlElement('w:t')
+        text_elem = OxmlElement("w:t")
         text_elem.text = text
         new_run.append(text_elem)
 
         hyperlink.append(new_run)
         paragraph._p.append(hyperlink)
-
         return hyperlink
 
-    def set_paragraph_format(self, paragraph, font_name: str = 'Times New Roman',
-                           font_size: int = 12, line_spacing: float = 1.0):
-        """Set paragraph formatting"""
-        # Font
+    def set_paragraph_format(
+        self,
+        paragraph,
+        font_name: str = "Times New Roman",
+        font_size: int = 12,
+        line_spacing: float = 1.0,
+    ):
+        """Set paragraph formatting."""
         run = paragraph.runs[0] if paragraph.runs else paragraph.add_run()
         run.font.name = font_name
         run.font.size = Pt(font_size)
-        run._element.rPr.rFonts.set(qn('w:eastAsia'), '宋体')
+        run._element.rPr.rFonts.set(qn("w:eastAsia"), "\u5b8b\u4f53")
 
-        # Line spacing
         paragraph.paragraph_format.line_spacing = line_spacing
         paragraph.paragraph_format.space_before = Pt(0)
         paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
-    def add_paper_to_document(self, doc: Document, index: int, url: str,
-                             file_info: Dict[str, Any], date_dir: str):
-        """Add a single paper's review to the document"""
+    def _add_filename_paragraph(self, doc: Document, filename: str):
+        paragraph = doc.add_paragraph(f"{FILENAME_LABEL}{filename}")
+        self.set_paragraph_format(paragraph)
 
-        # 1. Add hyperlinked title
-        p_title = doc.add_paragraph()
-        self.add_hyperlink(p_title, f"{index}. ", url)
-        p_title.paragraph_format.line_spacing = 1.0
-        p_title.paragraph_format.space_before = Pt(0)
-        p_title.paragraph_format.space_after = Pt(0)
+    def _add_image(self, doc: Document, date_dir: str, png_filename: str):
+        png_path = os.path.join(date_dir, png_filename)
+        if not os.path.exists(png_path):
+            return
 
-        # 2. Add filename
-        filename = file_info.get('filename', 'unknown.pdf')
-        p_filename = doc.add_paragraph(filename)
-        self.set_paragraph_format(p_filename)
+        with Image.open(png_path) as img:
+            orig_width, orig_height = img.size
+            aspect_ratio = orig_height / orig_width if orig_width else 1.0
+            new_width = A4_CONTENT_WIDTH_INCHES
+            new_height = new_width * aspect_ratio
 
-        # 3. Add PNG image if exists
-        png_filename = file_info.get('png_filename')
+        paragraph = doc.add_paragraph()
+        run = paragraph.add_run()
+        run.add_picture(
+            png_path,
+            width=Inches(new_width),
+            height=Inches(new_height),
+        )
+        paragraph.paragraph_format.line_spacing = 1.0
+        paragraph.paragraph_format.space_before = Pt(0)
+        paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+    def _add_review(self, doc: Document, review: str):
+        lines = [line for line in review.splitlines() if line.strip()]
+        if not lines:
+            lines = ["No review available."]
+        for line in lines:
+            paragraph = doc.add_paragraph(line)
+            self.set_paragraph_format(paragraph)
+
+    def add_paper_to_document(
+        self,
+        doc: Document,
+        index: int,
+        paper: Dict[str, Any],
+        date_dir: str,
+        add_page_break: bool = True,
+    ):
+        """Add a single paper's review to the document."""
+        source_type = paper.get("source_type", "url")
+        source = paper.get("source") or paper.get("url", "")
+        filename = paper.get("filename", "unknown.pdf")
+
+        if source_type == "url":
+            title = doc.add_paragraph()
+            self.add_hyperlink(title, f"{index}. {source}", source)
+            title.paragraph_format.line_spacing = 1.0
+            title.paragraph_format.space_before = Pt(0)
+            title.paragraph_format.space_after = Pt(0)
+            title.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+        self._add_filename_paragraph(doc, filename)
+
+        png_filename = paper.get("png_filename")
         if png_filename:
-            png_path = os.path.join(date_dir, png_filename)
-            if os.path.exists(png_path):
-                # Calculate image dimensions
-                with Image.open(png_path) as img:
-                    orig_width, orig_height = img.size
-                    aspect_ratio = orig_height / orig_width
-                    new_width = A4_CONTENT_WIDTH_INCHES
-                    new_height = new_width * aspect_ratio
+            self._add_image(doc, date_dir, png_filename)
 
-                # Add image
-                p_img = doc.add_paragraph()
-                run = p_img.add_run()
-                run.add_picture(png_path, width=Inches(new_width), height=Inches(new_height))
-                p_img.paragraph_format.line_spacing = 1.0
-                p_img.paragraph_format.space_before = Pt(0)
-                p_img.paragraph_format.space_after = Pt(0)
+        self._add_review(doc, paper.get("review", ""))
 
-        # 4. Add review text
-        review = file_info.get('review', 'No review available.')
-        p_review = doc.add_paragraph(review)
-        self.set_paragraph_format(p_review)
+        if add_page_break:
+            doc.add_page_break()
 
-        # 5. Add page break
-        doc.add_page_break()
-
-    def generate_docx(self, date_str: str, manuscripts_data: Dict[str, Any],
-                     output_path: str = None) -> str:
+    def generate_docx(
+        self,
+        date_str: str,
+        manuscripts_data: Dict[str, Any],
+        output_path: str = None,
+    ) -> str:
         """
-        Generate Word document with all reviews
-
-        Args:
-            date_str: Date string (YYMMDD format)
-            manuscripts_data: Data from manuscripts.json
-            output_path: Optional custom output path
-
-        Returns:
-            Path to generated document
+        Generate Word document with all reviews.
         """
         date_dir = date_str
-
         if output_path is None:
             output_path = os.path.join(date_dir, f"{date_str}.docx")
 
-        # Create or load document
-        if os.path.exists(output_path):
-            doc = Document(output_path)
-        else:
-            doc = Document()
+        papers = manuscripts_data.get("papers", [])
+        doc = Document()
 
-        # Get links and files
-        links = manuscripts_data.get('links', [])
-        files_info = manuscripts_data.get('files', {})
+        for index, paper in enumerate(papers, start=1):
+            self.add_paper_to_document(
+                doc,
+                index,
+                paper,
+                date_dir,
+                add_page_break=index < len(papers),
+            )
 
-        # Add each paper
-        for i, link in enumerate(links, start=1):
-            if link in files_info:
-                file_info = files_info[link]
-                self.add_paper_to_document(doc, i, link, file_info, date_dir)
-
-        # Save document
         doc.save(output_path)
         return output_path

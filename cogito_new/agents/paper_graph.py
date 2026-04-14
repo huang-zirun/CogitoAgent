@@ -104,7 +104,12 @@ async def process_paper(url: str, paper_id: int, date_str: str) -> PaperState:
     """
     # Initialize state
     initial_state: PaperState = {
+        'id': f'paper_{paper_id:03d}',
+        'source_type': 'url',
+        'source': url,
+        'display_name': url,
         'url': url,
+        'filename': None,
         'paper_id': paper_id,
         'date_str': date_str,
         'status': 'pending',

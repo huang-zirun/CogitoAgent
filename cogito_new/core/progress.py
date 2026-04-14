@@ -15,6 +15,9 @@ class PaperProgress:
     """Progress information for a single paper"""
     paper_id: int
     url: str
+    source: str = ""
+    source_type: str = "url"
+    display_name: str = ""
     status: str = 'pending'
     current_step: str = 'queued'
     start_time: Optional[float] = None
@@ -121,11 +124,30 @@ class ProgressTracker:
 
     # ── Lifecycle ─────────────────────────────────────────────────────────
 
-    def initialize(self, total_papers: int, urls: List[str]):
+    def initialize(self, total_papers: int, papers: List[object]):
         """Initialize tracker with paper list (call at workflow start)."""
         self.progress = WorkflowProgress(total_papers=total_papers)
-        for i, url in enumerate(urls, start=1):
-            self.progress.papers[i] = PaperProgress(paper_id=i, url=url)
+        for i, item in enumerate(papers, start=1):
+            if isinstance(item, dict):
+                source_type = item.get("source_type", "url")
+                source = item.get("source") or item.get("url", "")
+                display_name = item.get("display_name") or item.get("filename") or source
+                url = item.get("url") or (source if source_type == "url" else display_name)
+                self.progress.papers[i] = PaperProgress(
+                    paper_id=i,
+                    url=url,
+                    source=source,
+                    source_type=source_type,
+                    display_name=display_name,
+                )
+            else:
+                self.progress.papers[i] = PaperProgress(
+                    paper_id=i,
+                    url=str(item),
+                    source=str(item),
+                    source_type="url",
+                    display_name=str(item),
+                )
 
     def reset(self):
         """Reset tracker for a fresh workflow run."""
@@ -199,6 +221,9 @@ class ProgressTracker:
             {
                 "paper_id":         paper.paper_id,
                 "url":              paper.url,
+                "source":           paper.source,
+                "source_type":      paper.source_type,
+                "display_name":     paper.display_name or paper.url,
                 "status":           paper.status,
                 "current_step":     paper.current_step,
                 "duration_str":     paper.duration_str,

@@ -27,7 +27,8 @@ from core.config import config
 from core.progress import progress_tracker
 from core.concurrency import concurrency_manager
 from agents import run_workflow
-from utils import get_date_string, read_manuscripts_txt
+from services import InputService
+from utils import get_date_string
 
 # ── Paths ───────────────────────────────────────────────────────────────────
 _HERE = Path(__file__).parent                        # …/cogito_new/web/
@@ -43,6 +44,8 @@ class WorkflowManager:
         self.is_running:   bool               = False
         self.current_task: Optional[asyncio.Task] = None
         self.date_str:     Optional[str]      = None
+        self.input_mode:   str                = "auto"
+        self.refresh_inputs: bool             = False
         self.last_result:  Optional[dict]     = None
         self._subscribers: List[asyncio.Queue] = []
 
@@ -73,7 +76,12 @@ class WorkflowManager:
 
     # ── Workflow control ───────────────────────────────────────────────────
 
-    async def start_workflow(self, date_str: str) -> dict:
+    async def start_workflow(
+        self,
+        date_str: str,
+        input_mode: str = "auto",
+        refresh_inputs: bool = False,
+    ) -> dict:
         if self.is_running:
             raise HTTPException(status_code=400, detail="Workflow already running")
 
@@ -83,9 +91,16 @@ class WorkflowManager:
 
         self.is_running  = True
         self.date_str    = date_str
+        self.input_mode = input_mode
+        self.refresh_inputs = refresh_inputs
         self.last_result = None
         self.current_task = asyncio.create_task(self._run_workflow())
-        return {"status": "started", "date_str": date_str}
+        return {
+            "status": "started",
+            "date_str": date_str,
+            "input_mode": input_mode,
+            "refresh_inputs": refresh_inputs,
+        }
 
     async def _run_workflow(self) -> None:
         self._publish_event({
@@ -94,7 +109,11 @@ class WorkflowManager:
             "timestamp": datetime.now().isoformat(),
         })
         try:
-            result = await run_workflow(self.date_str)
+            result = await run_workflow(
+                self.date_str,
+                input_mode=self.input_mode,
+                refresh_inputs=self.refresh_inputs,
+            )
             self.last_result = result
 
             self._publish_event({
@@ -178,6 +197,8 @@ app.add_middleware(
 
 class StartWorkflowRequest(BaseModel):
     date_str: Optional[str] = None
+    input_mode: str = "auto"
+    refresh_inputs: bool = False
 
 
 # ── Routes ───────────────────────────────────────────────────────────────────
@@ -193,13 +214,21 @@ async def root():
 @app.post("/api/workflow/start")
 async def start_workflow(request: StartWorkflowRequest):
     date_str = request.date_str or get_date_string()
-    manuscripts = read_manuscripts_txt()
-    if not manuscripts:
+    input_service = InputService()
+    if not input_service.has_available_inputs(
+        date_str,
+        input_mode=request.input_mode,
+        refresh_inputs=request.refresh_inputs,
+    ):
         raise HTTPException(
             status_code=400,
-            detail="No manuscripts found in manuscripts.txt",
+            detail="No manuscripts found in the selected inputs or existing batch",
         )
-    return await workflow_manager.start_workflow(date_str)
+    return await workflow_manager.start_workflow(
+        date_str,
+        input_mode=request.input_mode,
+        refresh_inputs=request.refresh_inputs,
+    )
 
 
 @app.get("/api/workflow/status")
@@ -273,8 +302,8 @@ async def event_stream(request: Request):
 
 @app.get("/api/manuscripts")
 async def list_manuscripts():
-    manuscripts = read_manuscripts_txt()
-    return {"manuscripts": manuscripts, "count": len(manuscripts)}
+    preview = InputService().preview_sources("auto")
+    return preview
 
 
 # ── Configuration ────────────────────────────────────────────────────────────

@@ -108,7 +108,11 @@ master_graph = create_master_graph()
 # Public entry point
 # ---------------------------------------------------------------------------
 
-async def run_workflow(date_str: str) -> WorkflowState:
+async def run_workflow(
+    date_str: str,
+    input_mode: str = "auto",
+    refresh_inputs: bool = False,
+) -> WorkflowState:
     """
     Execute the complete peer-review workflow for today's batch.
 
@@ -120,6 +124,8 @@ async def run_workflow(date_str: str) -> WorkflowState:
     """
     initial_state: WorkflowState = {
         "date_str":        date_str,
+        "input_mode":      input_mode,
+        "refresh_inputs":  refresh_inputs,
         "manuscripts":     [],
         "total_count":     0,
         "completed_count": 0,

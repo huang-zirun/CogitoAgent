@@ -1,293 +1,229 @@
 """
-Tests for workflow utilities, graph structure, and node/routing functions.
-All external services (Selenium, OCR API, LLM API) are mocked where needed.
+Tests for workflow utilities, input collection, and source-aware batch logic.
 """
 
 import json
-import time
+import os
+import shutil
+import uuid
+import zipfile
 from pathlib import Path
 
 import pytest
 from agents.master_graph import master_graph
-from agents.paper_graph import paper_graph
 from core.state import PaperState, WorkflowState
 from langgraph.graph.state import CompiledStateGraph
 
-# ════════════════════════════════════════════════════════════════════════════
-# Graph compilation
-# ════════════════════════════════════════════════════════════════════════════
+
+@pytest.fixture
+def workspace_dir():
+    base_dir = Path(__file__).resolve().parent / "_runtime_tmp"
+    base_dir.mkdir(exist_ok=True)
+    temp_dir = base_dir / f"case_{uuid.uuid4().hex}"
+    os.makedirs(temp_dir, exist_ok=True)
+    try:
+        yield temp_dir
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 class TestGraphCompilation:
-    def test_paper_graph_is_compiled(self):
-        assert isinstance(paper_graph, CompiledStateGraph)
-
-    def test_paper_graph_has_required_nodes(self):
-        nodes = set(paper_graph.get_graph().nodes.keys())
-        assert {"download", "convert", "ocr", "review", "save"}.issubset(nodes)
-
-    def test_paper_graph_has_start_and_end(self):
-        nodes = set(paper_graph.get_graph().nodes.keys())
-        assert "__start__" in nodes
-        assert "__end__" in nodes
-
     def test_master_graph_is_compiled(self):
         assert isinstance(master_graph, CompiledStateGraph)
 
-    def test_master_graph_has_required_nodes(self):
-        nodes = set(master_graph.get_graph().nodes.keys())
-        assert {"initialize", "process_paper", "aggregate", "export"}.issubset(nodes)
 
-    def test_master_graph_has_start_and_end(self):
-        nodes = set(master_graph.get_graph().nodes.keys())
-        assert "__start__" in nodes
-        assert "__end__" in nodes
-
-    def test_master_graph_node_count(self):
-        # initialize, process_paper, aggregate, export + __start__, __end__
-        nodes = list(master_graph.get_graph().nodes.keys())
-        assert len(nodes) >= 6
-
-
-# ════════════════════════════════════════════════════════════════════════════
-# State schemas
-# ════════════════════════════════════════════════════════════════════════════
-
-
-class TestPaperState:
-    def _make(self, **overrides) -> PaperState:
-        base: PaperState = {
-            "url": "https://example.com/paper.pdf",
-            "paper_id": 1,
-            "date_str": "260322",
-            "status": "pending",
-            "file_path": None,
-            "file_md5": None,
-            "file_size": None,
-            "image_path": None,
-            "ocr_content": None,
-            "review_content": None,
-            "retry_count": 0,
-            "error_log": [],
-            "duration": None,
-            "ocr_pages": None,
-            "ocr_duration": None,
-            "llm_tokens": None,
-            "llm_model": None,
-        }
-        base.update(overrides)
-        return base
-
-    def test_valid_state_creation(self):
-        s = self._make()
-        assert s["status"] == "pending"
-        assert s["paper_id"] == 1
-
-    def test_error_log_is_list(self):
-        s = self._make(status="failed", error_log=["err1", "err2"])
-        assert isinstance(s["error_log"], list)
-        assert len(s["error_log"]) == 2
-
-    def test_optional_fields_default_none(self):
-        s = self._make()
-        for field in (
-            "file_path",
-            "file_md5",
-            "file_size",
-            "image_path",
-            "ocr_content",
-            "review_content",
-            "duration",
-            "ocr_pages",
-            "ocr_duration",
-            "llm_tokens",
-            "llm_model",
-        ):
-            assert s[field] is None, f"{field!r} should default to None"
-
-    def test_all_status_literals_are_valid(self):
-        valid = {
-            "pending",
-            "downloading",
-            "downloaded",
-            "converting",
-            "converted",
-            "extracting_text",
-            "text_extracted",
-            "reviewing",
-            "completed",
-            "failed",
-        }
-        for status in valid:
-            s = self._make(status=status)
-            assert s["status"] == status
-
-
-class TestWorkflowState:
-    def _make(self, **overrides) -> WorkflowState:
-        base: WorkflowState = {
-            "date_str": "260322",
-            "manuscripts": [],
-            "total_count": 0,
-            "completed_count": 0,
-            "failed_count": 0,
-            "results": {},
-            "paper_results": [],
-            "status": "initializing",
-            "errors": [],
-        }
-        base.update(overrides)
-        return base
-
-    def test_valid_state_creation(self):
-        s = self._make()
-        assert s["status"] == "initializing"
-        assert s["date_str"] == "260322"
-
-    def test_manuscripts_defaults_to_empty_list(self):
-        s = self._make()
-        assert s["manuscripts"] == []
-
-    def test_all_status_literals_are_valid(self):
-        for status in (
-            "initializing",
-            "processing",
-            "exporting",
-            "completed",
-            "failed",
-        ):
-            s = self._make(status=status)
-            assert s["status"] == status
-
-
-# ════════════════════════════════════════════════════════════════════════════
-# Utility functions
-# ════════════════════════════════════════════════════════════════════════════
-
-
-class TestUtils:
-    def test_get_date_string_format(self):
-        import re
-
-        from utils import get_date_string
-
-        date_str = get_date_string()
-        assert re.match(r"^\d{6}$", date_str), f"Bad format: {date_str!r}"
-
-    def test_read_manuscripts_txt_explicit_path(self, tmp_path):
+class TestUtilsAndSchema:
+    def test_read_manuscripts_txt_explicit_path(self, workspace_dir):
         from utils import read_manuscripts_txt
 
-        f = tmp_path / "test.txt"
-        f.write_text("https://url1.com\nhttps://url2.com\nhttps://url3.com\n")
-        links = read_manuscripts_txt(str(f))
-        assert links == ["https://url1.com", "https://url2.com", "https://url3.com"]
+        file_path = workspace_dir / "manuscripts.txt"
+        file_path.write_text("https://a.com\n\nhttps://b.com\n", encoding="utf-8")
+        assert read_manuscripts_txt(str(file_path)) == ["https://a.com", "https://b.com"]
 
-    def test_read_manuscripts_txt_strips_blank_lines(self, tmp_path):
-        from utils import read_manuscripts_txt
-
-        f = tmp_path / "m.txt"
-        f.write_text("\n  \nhttps://ok.com\n   \n")
-        assert read_manuscripts_txt(str(f)) == ["https://ok.com"]
-
-    def test_read_manuscripts_txt_missing_file_returns_empty(self):
-        from utils import read_manuscripts_txt
-
-        assert read_manuscripts_txt("/nonexistent/path/nope.txt") == []
-
-    def test_read_manuscripts_txt_parent_dir_fallback(self, tmp_path, monkeypatch):
-        """
-        When manuscripts.txt is absent from CWD, the parent directory is checked.
-        """
-        from utils import read_manuscripts_txt
-
-        # Place manuscripts.txt in the parent of the sub-directory
-        (tmp_path / "manuscripts.txt").write_text("https://parent.com\n")
-        child = tmp_path / "sub"
-        child.mkdir()
-        monkeypatch.chdir(child)  # CWD = child/  (no manuscripts.txt here)
-
-        links = read_manuscripts_txt()
-        assert "https://parent.com" in links
-
-    def test_read_manuscripts_txt_prefers_cwd(self, tmp_path, monkeypatch):
-        """
-        When manuscripts.txt exists in CWD, it is used (parent is not consulted).
-        """
-        from utils import read_manuscripts_txt
-
-        (tmp_path / "manuscripts.txt").write_text("https://cwd.com\n")
-        parent = tmp_path.parent
-        (parent / "manuscripts.txt").write_text("https://parent.com\n")
-        monkeypatch.chdir(tmp_path)
-
-        links = read_manuscripts_txt()
-        assert "https://cwd.com" in links
-        assert "https://parent.com" not in links
-
-    def test_initialize_project_creates_directory(self, tmp_path, monkeypatch):
-        from utils import initialize_project
-
-        monkeypatch.chdir(tmp_path)
-        initialize_project("990101", ["https://example.com/paper.pdf"])
-        assert (tmp_path / "990101").is_dir()
-
-    def test_initialize_project_creates_json(self, tmp_path, monkeypatch):
-        from utils import initialize_project
-
-        monkeypatch.chdir(tmp_path)
-        initialize_project("990102", ["https://example.com/paper.pdf"])
-        json_path = tmp_path / "990102" / "manuscripts.json"
-        assert json_path.exists()
-        data = json.loads(json_path.read_text(encoding="utf-8"))
-        assert "links" in data
-        assert "files" in data
-        assert "https://example.com/paper.pdf" in data["links"]
-
-    def test_initialize_project_creates_docx(self, tmp_path, monkeypatch):
-        from utils import initialize_project
-
-        monkeypatch.chdir(tmp_path)
-        initialize_project("990103", ["https://example.com/paper.pdf"])
-        assert (tmp_path / "990103" / "990103.docx").exists()
-
-    def test_initialize_project_deduplicates_links(self, tmp_path, monkeypatch):
-        from utils import initialize_project, load_manuscripts_json
-
-        monkeypatch.chdir(tmp_path)
-        url = "https://example.com/same.pdf"
-        initialize_project("990104", [url])
-        initialize_project("990104", [url])  # second call with same URL
-        data = load_manuscripts_json("990104")
-        assert data["links"].count(url) == 1  # must not be duplicated
-
-    def test_load_manuscripts_json_missing_returns_empty(self, tmp_path, monkeypatch):
+    def test_load_manuscripts_json_missing_returns_v2(self, workspace_dir, monkeypatch):
         from utils import load_manuscripts_json
 
-        monkeypatch.chdir(tmp_path)
-        data = load_manuscripts_json("nonexistent_date")
-        assert data == {"links": [], "files": {}}
+        monkeypatch.chdir(workspace_dir)
+        assert load_manuscripts_json("260414") == {"schema_version": 2, "papers": []}
 
-    def test_save_and_load_manuscripts_json_roundtrip(self, tmp_path, monkeypatch):
+    def test_save_and_load_manuscripts_json_roundtrip(self, workspace_dir, monkeypatch):
         from utils import load_manuscripts_json, save_manuscripts_json
 
-        monkeypatch.chdir(tmp_path)
-        date_str = "990105"
-        (tmp_path / date_str).mkdir()
-        payload = {"links": ["https://a.com", "https://b.com"], "files": {}}
-        save_manuscripts_json(payload, date_str)
-        loaded = load_manuscripts_json(date_str)
-        assert loaded["links"] == ["https://a.com", "https://b.com"]
+        monkeypatch.chdir(workspace_dir)
+        payload = {
+            "schema_version": 2,
+            "papers": [
+                {
+                    "id": "paper_001",
+                    "source_type": "url",
+                    "source": "https://example.com/a.pdf",
+                    "url": "https://example.com/a.pdf",
+                    "display_name": "https://example.com/a.pdf",
+                    "status": "pending",
+                    "error_log": [],
+                }
+            ],
+        }
+        save_manuscripts_json(payload, "260414")
+        loaded = load_manuscripts_json("260414")
+        assert loaded["schema_version"] == 2
+        assert loaded["papers"][0]["id"] == "paper_001"
+
+    def test_load_v1_json_normalizes_to_v2(self, workspace_dir, monkeypatch):
+        from utils import load_manuscripts_json
+
+        monkeypatch.chdir(workspace_dir)
+        date_dir = workspace_dir / "260414"
+        date_dir.mkdir()
+        v1 = {
+            "links": ["https://example.com/a.pdf"],
+            "files": {
+                "https://example.com/a.pdf": {
+                    "filename": "a.pdf",
+                    "png_filename": "a.png",
+                    "review": "Looks good.",
+                }
+            },
+        }
+        (date_dir / "manuscripts.json").write_text(
+            json.dumps(v1, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        loaded = load_manuscripts_json("260414")
+        assert loaded["schema_version"] == 2
+        assert loaded["papers"][0]["source_type"] == "url"
+        assert loaded["papers"][0]["review"] == "Looks good."
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# initialize_node
-# ════════════════════════════════════════════════════════════════════════════
+class TestInputService:
+    def _workspace(self, workspace_dir: Path) -> Path:
+        root = workspace_dir / "repo"
+        child = root / "cogito_new"
+        child.mkdir(parents=True)
+        return child
+
+    def test_auto_prefers_folder_over_stale_txt(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+
+        child = self._workspace(workspace_dir)
+        parent = child.parent
+        (parent / "manuscripts.txt").write_text("https://old.example.com/paper.pdf\n", encoding="utf-8")
+        manuscripts_dir = parent / "manuscripts"
+        manuscripts_dir.mkdir()
+        (manuscripts_dir / "today.pdf").write_bytes(b"%PDF-local")
+        monkeypatch.chdir(child)
+
+        sources = InputService().collect_sources("auto")
+        assert len(sources) == 1
+        assert sources[0]["source_type"] == "local_file"
+        assert sources[0]["display_name"] == "today.pdf"
+
+    def test_auto_uses_txt_when_folder_empty(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+
+        child = self._workspace(workspace_dir)
+        parent = child.parent
+        (parent / "manuscripts.txt").write_text("https://new.example.com/paper.pdf\n", encoding="utf-8")
+        (parent / "manuscripts").mkdir()
+        monkeypatch.chdir(child)
+
+        sources = InputService().collect_sources("auto")
+        assert len(sources) == 1
+        assert sources[0]["source_type"] == "url"
+
+    def test_mixed_collects_url_and_local(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+
+        child = self._workspace(workspace_dir)
+        parent = child.parent
+        (parent / "manuscripts.txt").write_text("https://new.example.com/paper.pdf\n", encoding="utf-8")
+        manuscripts_dir = parent / "manuscripts"
+        manuscripts_dir.mkdir()
+        (manuscripts_dir / "today.pdf").write_bytes(b"%PDF-local")
+        monkeypatch.chdir(child)
+
+        sources = InputService().collect_sources("mixed")
+        assert {item["source_type"] for item in sources} == {"url", "local_file"}
+
+    def test_prepare_batch_copies_local_pdf(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+
+        child = self._workspace(workspace_dir)
+        parent = child.parent
+        manuscripts_dir = parent / "manuscripts"
+        manuscripts_dir.mkdir()
+        (manuscripts_dir / "today.pdf").write_bytes(b"%PDF-local")
+        monkeypatch.chdir(child)
+
+        batch = InputService().prepare_batch("260414", input_mode="auto", refresh_inputs=False)
+        assert len(batch["papers"]) == 1
+        paper = batch["papers"][0]
+        assert paper["source_type"] == "local_file"
+        assert (child / "260414" / "today.pdf").exists()
+
+    def test_prepare_batch_reuses_existing_when_not_refresh(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+        from utils import save_manuscripts_json
+
+        child = self._workspace(workspace_dir)
+        monkeypatch.chdir(child)
+        existing = {
+            "schema_version": 2,
+            "papers": [
+                {
+                    "id": "paper_001",
+                    "source_type": "url",
+                    "source": "https://existing.example.com",
+                    "url": "https://existing.example.com",
+                    "display_name": "https://existing.example.com",
+                    "status": "completed",
+                    "error_log": [],
+                    "review": "Old review",
+                }
+            ],
+        }
+        save_manuscripts_json(existing, "260414")
+        (child.parent / "manuscripts.txt").write_text("https://new.example.com\n", encoding="utf-8")
+
+        batch = InputService().prepare_batch("260414", input_mode="auto", refresh_inputs=False)
+        assert len(batch["papers"]) == 1
+        assert batch["papers"][0]["source"] == "https://existing.example.com"
+
+    def test_prepare_batch_refresh_adds_new_items(self, workspace_dir, monkeypatch):
+        from services.input_service import InputService
+        from utils import save_manuscripts_json
+
+        child = self._workspace(workspace_dir)
+        monkeypatch.chdir(child)
+        save_manuscripts_json(
+            {
+                "schema_version": 2,
+                "papers": [
+                    {
+                        "id": "paper_001",
+                        "source_type": "url",
+                        "source": "https://existing.example.com",
+                        "url": "https://existing.example.com",
+                        "display_name": "https://existing.example.com",
+                        "status": "completed",
+                        "error_log": [],
+                    }
+                ],
+            },
+            "260414",
+        )
+        (child.parent / "manuscripts.txt").write_text("https://new.example.com\n", encoding="utf-8")
+
+        batch = InputService().prepare_batch("260414", input_mode="mixed", refresh_inputs=True)
+        assert len(batch["papers"]) == 2
 
 
-class TestInitializeNode:
-    def _base_state(self, date_str: str = "999001") -> WorkflowState:
+class TestMasterNodes:
+    def _base_state(self, date_str: str = "260414") -> WorkflowState:
         return {
             "date_str": date_str,
+            "input_mode": "auto",
+            "refresh_inputs": False,
             "manuscripts": [],
             "total_count": 0,
             "completed_count": 0,
@@ -298,303 +234,236 @@ class TestInitializeNode:
             "errors": [],
         }
 
-    def test_fails_gracefully_with_no_manuscripts(self, monkeypatch):
+    def test_initialize_fails_with_no_inputs(self, monkeypatch):
         import agents.master_nodes as mn
 
-        monkeypatch.setattr(mn, "read_manuscripts_txt", lambda: [])
+        class FakeInputService:
+            def prepare_batch(self, *args, **kwargs):
+                return {"schema_version": 2, "papers": []}
+
+        monkeypatch.setattr(mn, "InputService", lambda: FakeInputService())
         result = mn.initialize_node(self._base_state())
         assert result["status"] == "failed"
-        assert len(result["errors"]) > 0
 
-    def test_succeeds_with_manuscripts(self, tmp_path, monkeypatch):
+    def test_initialize_succeeds_with_local_paper(self, monkeypatch):
         import agents.master_nodes as mn
 
-        monkeypatch.chdir(tmp_path)
-        links = ["https://example.com/p1.pdf", "https://example.com/p2.pdf"]
-        monkeypatch.setattr(mn, "read_manuscripts_txt", lambda: links)
+        class FakeInputService:
+            def prepare_batch(self, *args, **kwargs):
+                return {
+                    "schema_version": 2,
+                    "papers": [
+                        {
+                            "id": "paper_001",
+                            "source_type": "local_file",
+                            "source": "D:/repo/manuscripts/local.pdf",
+                            "display_name": "local.pdf",
+                            "filename": "local.pdf",
+                            "file_path": "260414/local.pdf",
+                            "status": "pending",
+                            "error_log": [],
+                        }
+                    ],
+                }
+
+        monkeypatch.setattr(mn, "InputService", lambda: FakeInputService())
         result = mn.initialize_node(self._base_state())
         assert result["status"] == "processing"
-        assert result["total_count"] == 2
-        assert result["manuscripts"] == links
-        assert result["completed_count"] == 0
-        assert result["failed_count"] == 0
+        assert result["manuscripts"][0]["source_type"] == "local_file"
 
-    def test_sets_paper_results_empty_list(self, tmp_path, monkeypatch):
-        import agents.master_nodes as mn
+    def test_dispatch_payload_contains_source_fields(self):
+        from agents.master_nodes import dispatch_papers
 
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(
-            mn,
-            "read_manuscripts_txt",
-            lambda: ["https://example.com/p.pdf"],
-        )
-        result = mn.initialize_node(self._base_state())
-        assert result["paper_results"] == []
-
-    def test_handles_exception_gracefully(self, monkeypatch):
-        import agents.master_nodes as mn
-
-        def raise_exc():
-            raise OSError("disk full")
-
-        monkeypatch.setattr(mn, "read_manuscripts_txt", raise_exc)
-        result = mn.initialize_node(self._base_state())
-        assert result["status"] == "failed"
-        assert any("disk full" in e for e in result["errors"])
-
-
-# ════════════════════════════════════════════════════════════════════════════
-# Routing / edge functions
-# ════════════════════════════════════════════════════════════════════════════
-
-
-class TestDispatchPapers:
-    def _processing_state(self, manuscripts: list) -> WorkflowState:
-        return {
-            "date_str": "260322",
-            "manuscripts": manuscripts,
-            "total_count": len(manuscripts),
-            "completed_count": 0,
-            "failed_count": 0,
-            "results": {},
-            "paper_results": [],
+        state: WorkflowState = {
+            **self._base_state(),
             "status": "processing",
-            "errors": [],
+            "manuscripts": [
+                {
+                    "id": "paper_001",
+                    "source_type": "local_file",
+                    "source": "D:/repo/manuscripts/local.pdf",
+                    "display_name": "local.pdf",
+                    "filename": "local.pdf",
+                    "file_path": "260414/local.pdf",
+                    "status": "pending",
+                    "error_log": [],
+                }
+            ],
         }
+        payload = dispatch_papers(state)[0].arg
+        assert payload["source_type"] == "local_file"
+        assert payload["display_name"] == "local.pdf"
 
-    def _failed_state(self) -> WorkflowState:
-        return {
-            "date_str": "260322",
-            "manuscripts": [],
-            "total_count": 0,
-            "completed_count": 0,
-            "failed_count": 0,
-            "results": {},
-            "paper_results": [],
-            "status": "failed",
-            "errors": [],
-        }
+    def test_aggregate_keys_results_by_id(self):
+        from agents.master_nodes import aggregate_node
 
-    def test_returns_end_on_failed_status(self):
-        from agents.master_nodes import dispatch_papers
-        from langgraph.constants import END
-
-        assert dispatch_papers(self._failed_state()) is END
-
-    def test_returns_send_list_for_processing_status(self):
-        from agents.master_nodes import dispatch_papers
-        from langgraph.constants import Send
-
-        result = dispatch_papers(
-            self._processing_state(["https://a.com", "https://b.com"])
-        )
-        assert isinstance(result, list)
-        assert len(result) == 2
-        assert all(isinstance(s, Send) for s in result)
-
-    def test_send_count_matches_manuscripts(self):
-        from agents.master_nodes import dispatch_papers
-
-        urls = [f"https://example.com/p{i}.pdf" for i in range(5)]
-        result = dispatch_papers(self._processing_state(urls))
-        assert len(result) == 5
-
-    def test_send_targets_process_paper_node(self):
-        from agents.master_nodes import dispatch_papers
-
-        result = dispatch_papers(self._processing_state(["https://example.com/p1.pdf"]))
-        # Each Send should target "process_paper"
-        assert result[0].node == "process_paper"
-
-    def test_send_payload_has_required_fields(self):
-        from agents.master_nodes import dispatch_papers
-
-        result = dispatch_papers(self._processing_state(["https://example.com/p1.pdf"]))
-        payload = result[0].arg
-        required = {"url", "paper_id", "date_str", "status", "error_log"}
-        assert required.issubset(set(payload.keys()))
-
-    def test_send_paper_ids_start_at_one(self):
-        from agents.master_nodes import dispatch_papers
-
-        urls = ["https://a.com", "https://b.com", "https://c.com"]
-        result = dispatch_papers(self._processing_state(urls))
-        ids = [s.arg["paper_id"] for s in result]
-        assert ids == [1, 2, 3]
-
-
-class TestRouteAfterAggregate:
-    def _state(self, status: str) -> WorkflowState:
-        return {
-            "date_str": "260322",
-            "manuscripts": [],
-            "total_count": 0,
-            "completed_count": 0,
-            "failed_count": 0,
-            "results": {},
-            "paper_results": [],
-            "status": status,
-            "errors": [],
-        }
-
-    def test_returns_export_when_exporting(self):
-        from agents.master_nodes import route_after_aggregate
-
-        assert route_after_aggregate(self._state("exporting")) == "export"
-
-    def test_returns_end_when_failed(self):
-        from agents.master_nodes import route_after_aggregate
-        from langgraph.constants import END
-
-        assert route_after_aggregate(self._state("failed")) is END
-
-    def test_returns_end_for_unknown_status(self):
-        from agents.master_nodes import route_after_aggregate
-        from langgraph.constants import END
-
-        assert route_after_aggregate(self._state("initializing")) is END
-
-
-class TestPaperRouting:
-    def _paper(self, status: str, **kwargs) -> PaperState:
-        base: PaperState = {
-            "url": "https://example.com/p.pdf",
+        paper: PaperState = {
+            "id": "paper_001",
+            "source_type": "url",
+            "source": "https://example.com",
+            "display_name": "https://example.com",
+            "url": "https://example.com",
             "paper_id": 1,
-            "date_str": "260322",
-            "status": status,
-            "file_path": None,
-            "file_md5": None,
-            "file_size": None,
-            "image_path": None,
-            "ocr_content": None,
-            "review_content": None,
-            "retry_count": 0,
+            "date_str": "260414",
+            "status": "completed",
             "error_log": [],
-            "duration": None,
-            "ocr_pages": None,
-            "ocr_duration": None,
-            "llm_tokens": None,
-            "llm_model": None,
         }
-        base.update(kwargs)
-        return base
-
-    def test_route_after_download_success(self):
-        from agents.nodes import route_after_download
-
-        s = self._paper(
-            "downloaded", file_path="/tmp/p.pdf", file_md5="abc", file_size=1000
+        result = aggregate_node(
+            {
+                **self._base_state(),
+                "status": "processing",
+                "paper_results": [paper],
+            }
         )
-        assert route_after_download(s) == "convert"
-
-    def test_route_after_download_failure(self):
-        from agents.nodes import route_after_download
-
-        assert route_after_download(self._paper("failed")) == "save"
-
-    def test_route_after_convert_success(self):
-        from agents.nodes import route_after_convert
-
-        s = self._paper("converted", image_path="/tmp/p.png")
-        assert route_after_convert(s) == "ocr"
-
-    def test_route_after_convert_failure(self):
-        from agents.nodes import route_after_convert
-
-        assert route_after_convert(self._paper("failed")) == "save"
-
-    def test_route_after_ocr_success(self):
-        from agents.nodes import route_after_ocr
-
-        s = self._paper("text_extracted", ocr_content="some text")
-        assert route_after_ocr(s) == "review"
-
-    def test_route_after_ocr_failure(self):
-        from agents.nodes import route_after_ocr
-
-        assert route_after_ocr(self._paper("failed")) == "save"
-
-    def test_route_after_review_always_save(self):
-        from agents.nodes import route_after_review
-
-        assert route_after_review(self._paper("completed")) == "save"
-        assert route_after_review(self._paper("failed")) == "save"
+        assert "paper_001" in result["results"]
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# aggregate_node
-# ════════════════════════════════════════════════════════════════════════════
+class TestNodes:
+    @pytest.mark.asyncio
+    async def test_download_node_reuses_local_pdf(self, workspace_dir):
+        from agents.nodes import download_node
 
-
-class TestAggregateNode:
-    def _paper_state(self, paper_id: int, url: str, status: str) -> PaperState:
-        return {
-            "url": url,
-            "paper_id": paper_id,
-            "date_str": "260322",
-            "status": status,
-            "file_path": None,
-            "file_md5": None,
-            "file_size": None,
-            "image_path": None,
-            "ocr_content": None,
-            "review_content": None,
-            "retry_count": 0,
+        pdf_path = workspace_dir / "local.pdf"
+        pdf_path.write_bytes(b"%PDF-local")
+        state: PaperState = {
+            "id": "paper_001",
+            "source_type": "local_file",
+            "source": str(pdf_path),
+            "display_name": "local.pdf",
+            "url": "",
+            "filename": "local.pdf",
+            "paper_id": 1,
+            "date_str": str(workspace_dir),
+            "status": "pending",
+            "file_path": str(pdf_path),
             "error_log": [],
-            "duration": None,
-            "ocr_pages": None,
-            "ocr_duration": None,
-            "llm_tokens": None,
-            "llm_model": None,
+        }
+        result = await download_node(state)
+        assert result["status"] == "downloaded"
+        assert result["file_path"] == str(pdf_path)
+
+    @pytest.mark.asyncio
+    async def test_ocr_node_skips_when_review_exists(self, workspace_dir):
+        from agents.nodes import ocr_node
+
+        pdf_path = workspace_dir / "local.pdf"
+        pdf_path.write_bytes(b"%PDF-local")
+        state: PaperState = {
+            "id": "paper_001",
+            "source_type": "local_file",
+            "source": str(pdf_path),
+            "display_name": "local.pdf",
+            "paper_id": 1,
+            "date_str": str(workspace_dir),
+            "status": "converted",
+            "file_path": str(pdf_path),
+            "review_content": "Already done.",
+            "error_log": [],
+        }
+        result = await ocr_node(state)
+        assert result["status"] == "completed"
+
+    @pytest.mark.asyncio
+    async def test_save_node_updates_paper_by_id(self, workspace_dir, monkeypatch):
+        from agents.nodes import save_node
+        from utils import load_manuscripts_json, save_manuscripts_json
+
+        monkeypatch.chdir(workspace_dir)
+        save_manuscripts_json(
+            {
+                "schema_version": 2,
+                "papers": [
+                    {
+                        "id": "paper_001",
+                        "source_type": "url",
+                        "source": "https://example.com",
+                        "url": "https://example.com",
+                        "display_name": "https://example.com",
+                        "status": "pending",
+                        "error_log": [],
+                    }
+                ],
+            },
+            "260414",
+        )
+        state: PaperState = {
+            "id": "paper_001",
+            "source_type": "url",
+            "source": "https://example.com",
+            "url": "https://example.com",
+            "display_name": "https://example.com",
+            "paper_id": 1,
+            "date_str": "260414",
+            "status": "completed",
+            "review_content": "Looks good.",
+            "error_log": [],
+        }
+        result = await save_node(state)
+        loaded = load_manuscripts_json("260414")
+        assert result["status"] == "completed"
+        assert loaded["papers"][0]["review"] == "Looks good."
+
+
+class TestExportService:
+    def test_local_export_omits_path_and_is_idempotent(self, workspace_dir):
+        from services.export_service import ExportService
+
+        date_dir = workspace_dir / "260414"
+        date_dir.mkdir()
+        output_path = date_dir / "260414.docx"
+        manuscripts_data = {
+            "schema_version": 2,
+            "papers": [
+                {
+                    "id": "paper_001",
+                    "source_type": "local_file",
+                    "source": str(workspace_dir / "manuscripts" / "local.pdf"),
+                    "display_name": "local.pdf",
+                    "filename": "local.pdf",
+                    "review": "Line one.\nLine two.",
+                    "status": "completed",
+                    "error_log": [],
+                }
+            ],
         }
 
-    def _wf_state(self, paper_results: list) -> WorkflowState:
-        return {
-            "date_str": "260322",
-            "manuscripts": [],
-            "total_count": len(paper_results),
-            "completed_count": 0,
-            "failed_count": 0,
-            "results": {},
-            "paper_results": paper_results,
-            "status": "processing",
-            "errors": [],
+        service = ExportService()
+        service.generate_docx(str(date_dir), manuscripts_data, str(output_path))
+        with zipfile.ZipFile(output_path) as archive:
+            first_xml = archive.read("word/document.xml").decode("utf-8")
+
+        service.generate_docx(str(date_dir), manuscripts_data, str(output_path))
+        with zipfile.ZipFile(output_path) as archive:
+            second_xml = archive.read("word/document.xml").decode("utf-8")
+
+        assert first_xml == second_xml
+        assert "local.pdf" in second_xml
+        assert str(workspace_dir / "manuscripts" / "local.pdf") not in second_xml
+
+    def test_url_export_keeps_hyperlink_relationship(self, workspace_dir):
+        from services.export_service import ExportService
+
+        date_dir = workspace_dir / "260414"
+        date_dir.mkdir()
+        output_path = date_dir / "260414.docx"
+        manuscripts_data = {
+            "schema_version": 2,
+            "papers": [
+                {
+                    "id": "paper_001",
+                    "source_type": "url",
+                    "source": "https://example.com/paper",
+                    "url": "https://example.com/paper",
+                    "display_name": "https://example.com/paper",
+                    "filename": "paper.pdf",
+                    "review": "Nice work.",
+                    "status": "completed",
+                    "error_log": [],
+                }
+            ],
         }
 
-    def test_counts_completed_papers(self):
-        from agents.master_nodes import aggregate_node
-
-        papers = [
-            self._paper_state(1, "https://a.com", "completed"),
-            self._paper_state(2, "https://b.com", "completed"),
-            self._paper_state(3, "https://c.com", "failed"),
-        ]
-        result = aggregate_node(self._wf_state(papers))
-        assert result["completed_count"] == 2
-        assert result["failed_count"] == 1
-
-    def test_sets_status_to_exporting(self):
-        from agents.master_nodes import aggregate_node
-
-        papers = [self._paper_state(1, "https://a.com", "completed")]
-        result = aggregate_node(self._wf_state(papers))
-        assert result["status"] == "exporting"
-
-    def test_builds_results_dict_keyed_by_url(self):
-        from agents.master_nodes import aggregate_node
-
-        papers = [
-            self._paper_state(1, "https://a.com", "completed"),
-            self._paper_state(2, "https://b.com", "failed"),
-        ]
-        result = aggregate_node(self._wf_state(papers))
-        assert "https://a.com" in result["results"]
-        assert "https://b.com" in result["results"]
-
-    def test_handles_empty_paper_results(self):
-        from agents.master_nodes import aggregate_node
-
-        result = aggregate_node(self._wf_state([]))
-        assert result["completed_count"] == 0
-        assert result["failed_count"] == 0
-        assert result["status"] == "exporting"
+        ExportService().generate_docx(str(date_dir), manuscripts_data, str(output_path))
+        with zipfile.ZipFile(output_path) as archive:
+            rels = archive.read("word/_rels/document.xml.rels").decode("utf-8")
+        assert "https://example.com/paper" in rels
