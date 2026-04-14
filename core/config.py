@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 from dotenv import load_dotenv
 from pydantic import Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Load .env file
 load_dotenv()
@@ -15,6 +15,13 @@ load_dotenv()
 
 class AppConfig(BaseSettings):
     """Application configuration using Pydantic Settings"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=False,
+        env_prefix="",
+        extra="ignore",
+    )
 
     # Date and file paths
     date_format: str = "%y%m%d"
@@ -66,12 +73,6 @@ class AppConfig(BaseSettings):
     log_dir_name: str = "logs"
     log_format: str = "[%(asctime)s] [%(levelname)s] %(message)s"
     log_date_format: str = "%Y-%m-%d %H:%M:%S"
-
-    class Config:
-        env_file = ".env"
-        case_sensitive = False
-        env_prefix = ""  # No prefix for env vars
-
 
 class PromptConfig:
     """Prompts configuration (kept separate for easy modification)"""

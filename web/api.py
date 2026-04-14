@@ -14,6 +14,7 @@ Phase 5 improvements:
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
@@ -29,6 +30,19 @@ from core.concurrency import concurrency_manager
 from agents import run_workflow
 from services import InputService
 from utils import get_date_string
+
+
+def _build_allowed_origins() -> List[str]:
+    """Return the browser origins allowed to call the API."""
+    raw_origins = os.environ.get("COGITO_CORS_ORIGINS", "").strip()
+    if raw_origins:
+        return [origin.strip().rstrip("/") for origin in raw_origins.split(",") if origin.strip()]
+
+    port = os.environ.get("COGITO_PORT", "8000").strip() or "8000"
+    return [
+        f"http://127.0.0.1:{port}",
+        f"http://localhost:{port}",
+    ]
 
 # ── Paths ───────────────────────────────────────────────────────────────────
 _HERE = Path(__file__).parent                        # …/web/
@@ -186,10 +200,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_build_allowed_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 

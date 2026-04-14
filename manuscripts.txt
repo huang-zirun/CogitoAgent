@@ -1,8 +1,1 @@
-https://mc.manuscriptcentral.com/tcad?URL_MASK=f4e13a8a624747759fcf894f6cdc2ad2
-https://mc.manuscriptcentral.com/tip-ieee?URL_MASK=97ebef32c2d842d58ee0de7f06dff917
-https://mc.manuscriptcentral.com/tgrs?URL_MASK=d7b8c4fd6996460fb698d6504efa5a12
-https://mc.manuscriptcentral.com/tpami-cs?URL_MASK=fb9e53aae0654eff911bee7fb0666d09
-https://mc.manuscriptcentral.com/tcds-ieee?URL_MASK=5048839b5d5b43fd986202ec95b9c57a
-https://mc.manuscriptcentral.com/tccn?URL_MASK=f9091b4825054aa19e6f4e3cdb8287b5
-https://mc.manuscriptcentral.com/systems?URL_MASK=df61636526594062af38dbdf546502cb
-https://mc.manuscriptcentral.com/tcsvt?URL_MASK=e5612c5b9b0c4929be28363d58eb14fb
+https://mc.manuscriptcentral.com/tce-ieee?URL_MASK=427c7aacecb844469fbad24875e8e128

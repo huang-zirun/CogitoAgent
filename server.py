@@ -111,7 +111,7 @@ def _print_banner(host: str, port: int) -> None:
 # ── Entry point ──────────────────────────────────────────────────────────────
 
 
-def main(host: str = "0.0.0.0", port: int = 8000) -> None:
+def main(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Start the Cogito web server."""
     _print_banner(host, port)
 
@@ -126,6 +126,6 @@ def main(host: str = "0.0.0.0", port: int = 8000) -> None:
 
 if __name__ == "__main__":
     # Allow overriding host/port via environment variables for convenience.
-    _host = os.environ.get("COGITO_HOST", "0.0.0.0")
+    _host = os.environ.get("COGITO_HOST", "127.0.0.1")
     _port = int(os.environ.get("COGITO_PORT", "8000"))
     main(host=_host, port=_port)

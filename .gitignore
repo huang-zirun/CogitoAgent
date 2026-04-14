@@ -28,6 +28,7 @@ wheels/
 
 # 项目特定文件
 *.lock
+/manuscripts.txt
 /manuscripts.json
 *.docx
 downloads/
