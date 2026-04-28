@@ -34,20 +34,20 @@ class TestGraphCompilation:
 
 class TestUtilsAndSchema:
     def test_read_manuscripts_txt_explicit_path(self, workspace_dir):
-        from utils import read_manuscripts_txt
+        from core.utils import read_manuscripts_txt
 
         file_path = workspace_dir / "manuscripts.txt"
         file_path.write_text("https://a.com\n\nhttps://b.com\n", encoding="utf-8")
         assert read_manuscripts_txt(str(file_path)) == ["https://a.com", "https://b.com"]
 
     def test_load_manuscripts_json_missing_returns_v3(self, workspace_dir, monkeypatch):
-        from utils import load_manuscripts_json
+        from core.utils import load_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
         assert load_manuscripts_json("260414") == {"schema_version": 3, "papers": []}
 
     def test_save_and_load_manuscripts_json_roundtrip(self, workspace_dir, monkeypatch):
-        from utils import load_manuscripts_json, save_manuscripts_json
+        from core.utils import load_manuscripts_json, save_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
         payload = {
@@ -70,7 +70,7 @@ class TestUtilsAndSchema:
         assert loaded["papers"][0]["id"] == "paper_001"
 
     def test_load_v1_json_normalizes_to_v3(self, workspace_dir, monkeypatch):
-        from utils import load_manuscripts_json
+        from core.utils import load_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
         date_dir = workspace_dir / "260414"
@@ -165,7 +165,7 @@ class TestInputService:
     def test_prepare_batch_merges_new_inputs_when_not_refresh(self, workspace_dir, monkeypatch):
         """When refresh_inputs=False, existing papers are kept and new inputs are merged."""
         from services.input_service import InputService
-        from utils import save_manuscripts_json
+        from core.utils import save_manuscripts_json
 
         child = self._workspace(workspace_dir)
         monkeypatch.chdir(child)
@@ -200,7 +200,7 @@ class TestInputService:
     def test_prepare_batch_refresh_clears_existing_and_adds_new(self, workspace_dir, monkeypatch):
         """When refresh_inputs=True, existing papers are cleared and only new inputs are kept."""
         from services.input_service import InputService
-        from utils import save_manuscripts_json
+        from core.utils import save_manuscripts_json
 
         child = self._workspace(workspace_dir)
         monkeypatch.chdir(child)
@@ -377,7 +377,7 @@ class TestNodes:
     @pytest.mark.asyncio
     async def test_save_node_updates_paper_by_id(self, workspace_dir, monkeypatch):
         from agents.nodes import save_node
-        from utils import load_manuscripts_json, save_manuscripts_json
+        from core.utils import load_manuscripts_json, save_manuscripts_json
 
         monkeypatch.chdir(workspace_dir)
         save_manuscripts_json(

@@ -6,7 +6,7 @@ from the test files and stops at tests/ (the first directory without
 __init__.py), inserting the repository root (the parent of tests/) into
 sys.path[0].
 
-This means 'from utils import ...' resolves to this repo's root utils.py
+This means 'from core.utils import ...' resolves to this repo's core/utils.py
 instead of some unrelated parent-directory module.
 
 This conftest provides a belt-and-suspenders backup insertion in case pytest
