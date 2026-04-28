@@ -448,8 +448,7 @@ class TestExportService:
             second_xml = archive.read("word/document.xml").decode("utf-8")
 
         assert first_xml == second_xml
-        assert "1. local.pdf" in second_xml
-        assert f"{FILENAME_LABEL}local.pdf" not in second_xml
+        assert f"1. {FILENAME_LABEL}local.pdf" in second_xml
         assert str(workspace_dir / "manuscripts" / "local.pdf") not in second_xml
 
     def test_url_export_keeps_hyperlink_relationship(self, workspace_dir):
@@ -522,8 +521,7 @@ class TestExportService:
             rels = archive.read("word/_rels/document.xml.rels").decode("utf-8")
 
         assert "1. https://example.com/paper" in xml
-        assert "2. local.pdf" in xml
+        assert f"2. {FILENAME_LABEL}local.pdf" in xml
         assert f"{FILENAME_LABEL}paper.pdf" in xml
-        assert f"{FILENAME_LABEL}local.pdf" not in xml
         assert "https://example.com/paper" in rels
         assert str(workspace_dir / "manuscripts" / "local.pdf") not in xml
