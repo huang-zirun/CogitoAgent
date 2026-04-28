@@ -1,4 +1,4 @@
-﻿"""
+"""
 Main entry point for Cogito Agent System (CLI).
 """
 
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from agents import run_workflow
 from core.config import config
-from utils import get_date_string
+from core.utils import get_date_string
 
 
 async def main() -> int:

@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from utils import derive_paper_status, empty_paper_stages, infer_paper_stages
+from core.utils import derive_paper_status, empty_paper_stages, infer_paper_stages
 
 
 @dataclass

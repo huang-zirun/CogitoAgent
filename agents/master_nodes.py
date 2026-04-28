@@ -11,7 +11,7 @@ from agents.paper_graph import paper_graph
 from core.progress import progress_tracker
 from core.state import PaperRecord, PaperState, WorkflowState
 from services import ExportService, InputService
-from utils import derive_paper_status, load_manuscripts_json, paper_record_to_state
+from core.utils import derive_paper_status, load_manuscripts_json, paper_record_to_state
 
 
 def initialize_node(state: WorkflowState) -> Dict[str, Any]:

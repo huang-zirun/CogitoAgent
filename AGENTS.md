@@ -6,6 +6,7 @@
 
 ## Shell
 - Use **PowerShell**
+- Note: `&&` and `||` operators require PowerShell 7+ (PS 5.1: use `;` for sequential execution or `if ($?) { cmd }` for conditional execution)
 
 ## Commits
 - Format: `<type>(<scope>): <subject>`

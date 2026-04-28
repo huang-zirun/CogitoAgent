@@ -18,7 +18,7 @@ from agents.nodes import (
     route_after_ocr,
     route_after_review
 )
-from utils import empty_paper_stages
+from core.utils import empty_paper_stages
 
 
 def create_paper_graph():

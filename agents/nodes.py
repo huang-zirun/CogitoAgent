@@ -11,7 +11,7 @@ from core.concurrency import concurrency_manager
 from core.progress import progress_tracker
 from core.state import PaperState
 from services import DownloadService, LLMService, OCRService
-from utils import (
+from core.utils import (
     calculate_md5,
     derive_paper_status,
     empty_paper_stages,
