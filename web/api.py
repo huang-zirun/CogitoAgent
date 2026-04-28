@@ -29,7 +29,7 @@ from core.progress import progress_tracker
 from core.concurrency import concurrency_manager
 from agents import run_workflow
 from services import InputService
-from utils import get_date_string
+from core.utils import get_date_string
 
 
 def _build_allowed_origins() -> List[str]:

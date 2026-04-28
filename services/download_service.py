@@ -343,6 +343,70 @@ class DownloadService:
                 error=str(e),
             )
 
+    def _download_editorial_manager(
+        self, url: str, destination_dir: str, start_time: float
+    ) -> DownloadResult:
+        """Download PDF from Editorial Manager using Selenium auto-download."""
+        try:
+            # Clean download directory
+            if os.path.exists(self.download_dir):
+                for f in os.listdir(self.download_dir):
+                    os.remove(os.path.join(self.download_dir, f))
+
+            # Setup driver
+            self.driver = self.setup_driver()
+
+            # Navigate to URL - Chrome will auto-download PDF due to prefs configuration
+            self.driver.get(url)
+
+            # Wait for download to complete
+            filename = self.wait_for_download_complete()
+            if not filename:
+                raise Exception("Download timeout - no PDF file detected")
+
+            # Move file to destination
+            source_path = os.path.join(self.download_dir, filename)
+            dest_path = os.path.join(destination_dir, filename)
+
+            Path(destination_dir).mkdir(parents=True, exist_ok=True)
+
+            # Calculate MD5 before moving
+            md5_hash = self.calculate_md5(source_path)
+            file_size = os.path.getsize(source_path)
+
+            # Move file (handle existing file)
+            if os.path.exists(dest_path):
+                os.remove(dest_path)
+            os.rename(source_path, dest_path)
+
+            duration = time.time() - start_time
+
+            return DownloadResult(
+                success=True,
+                file_path=dest_path,
+                md5=md5_hash,
+                size_bytes=file_size,
+                duration=duration,
+                retries_used=0,
+                error=None,
+            )
+
+        except Exception as e:
+            return DownloadResult(
+                success=False,
+                file_path=None,
+                md5=None,
+                size_bytes=None,
+                duration=time.time() - start_time,
+                retries_used=0,
+                error=str(e),
+            )
+
+        finally:
+            if self.driver:
+                self.driver.quit()
+                self.driver = None
+
     def download_pdf(self, url: str, destination_dir: str) -> DownloadResult:
         """
         Download PDF from URL
@@ -351,6 +415,10 @@ class DownloadService:
         """
         start_time = time.time()
         retries = 0
+
+        # Special handling for Editorial Manager - use Selenium auto-download
+        if "editorialmanager.com" in url:
+            return self._download_editorial_manager(url, destination_dir, start_time)
 
         # Step 1: Check if this is a direct PDF URL (e.g., Editorial Manager links)
         # These URLs return Content-Type: application/pdf directly
@@ -401,7 +469,9 @@ class DownloadService:
             md5_hash = self.calculate_md5(source_path)
             file_size = os.path.getsize(source_path)
 
-            # Move file
+            # Move file (handle existing file)
+            if os.path.exists(dest_path):
+                os.remove(dest_path)
             os.rename(source_path, dest_path)
 
             duration = time.time() - start_time

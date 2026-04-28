@@ -9,7 +9,7 @@ from typing import Dict, List, Optional
 
 from core.config import config
 from core.state import InputMode, ManuscriptSource, PaperRecord
-from utils import (
+from core.utils import (
     calculate_md5,
     empty_manuscripts_data,
     ensure_dir,
