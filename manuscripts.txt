@@ -1,1 +1,5 @@
-https://mc.manuscriptcentral.com/tce-ieee?URL_MASK=427c7aacecb844469fbad24875e8e128
+https://mc.manuscriptcentral.com/tmm-ieee?URL_MASK=ce5e9c088d774c95a210d8e103876f20
+https://mc.manuscriptcentral.com/tpami-cs?URL_MASK=9948b2b99d8d4e308a96f974d1e14334
+https://mc.manuscriptcentral.com/spl-ieee?URL_MASK=d6293d9d88bc4627911d545b850c0551
+https://mc.manuscriptcentral.com/ccos?URL_MASK=0830c4300f6e4bd9b849f5b023369fe3
+https://www.editorialmanager.com/apin/l.asp?i=1987753&l=DCIGPO8A

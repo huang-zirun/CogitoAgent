@@ -179,15 +179,17 @@ class InputService:
         Prepare the batch state for this run.
 
         If a v2 manuscripts.json already exists and refresh_inputs is false,
-        the existing batch is reused as the source of truth for retries.
+        the existing batch is reused and new inputs are incrementally merged.
         """
         ensure_dir(date_str)
         existing = load_manuscripts_json(date_str)
         papers: List[PaperRecord] = list(existing.get("papers", []))
-        if papers and not refresh_inputs:
-            save_manuscripts_json(existing, date_str)
-            return existing
 
+        # When refresh_inputs is True, start with empty papers list
+        if refresh_inputs:
+            papers = []
+
+        # Always collect sources and merge incrementally
         sources = self.collect_sources(input_mode)
         if not sources and not papers:
             return empty_manuscripts_data()

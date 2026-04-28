@@ -1,4 +1,4 @@
-﻿"""
+"""
 FastAPI backend for Cogito Agent System.
 Provides REST API and Server-Sent Events for real-time monitoring.
 
@@ -99,10 +99,8 @@ class WorkflowManager:
         if self.is_running:
             raise HTTPException(status_code=400, detail="Workflow already running")
 
-        # Reset tracker so the new run starts with a clean slate
-        progress_tracker.reset()
-        progress_tracker.log(f"Dashboard: workflow started ({date_str})", "info")
-
+        # Note: progress_tracker will be initialized in initialize_node
+        # when prepare_batch merges existing and new inputs
         self.is_running  = True
         self.date_str    = date_str
         self.input_mode = input_mode

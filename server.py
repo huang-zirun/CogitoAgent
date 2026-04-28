@@ -1,8 +1,9 @@
-﻿"""
+"""
 Server entry point for Cogito Agent System Web UI.
 """
 
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -16,7 +17,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 import uvicorn
 
 from core.config import config
-from web.api import app
+from web.api import app, workflow_manager
+
+# Global flag for tracking force exit state
+_force_exit = False
 
 _W = 64
 
@@ -91,7 +95,41 @@ def _print_banner(host: str, port: int) -> None:
 def main(host: str = "127.0.0.1", port: int = 9999) -> None:
     """Start the Cogito web server."""
     _print_banner(host, port)
-    uvicorn.run(app, host=host, port=port, log_level="info", access_log=True)
+
+    # Configure Uvicorn with short graceful shutdown timeout
+    uvicorn_config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_level="info",
+        access_log=True,
+        timeout_graceful_shutdown=1,  # 1 second timeout for graceful shutdown
+    )
+    server = uvicorn.Server(uvicorn_config)
+
+    # Custom signal handler for immediate shutdown on Ctrl+C
+    def handle_signal(sig, frame):
+        global _force_exit
+        if _force_exit:
+            # Second Ctrl+C: force immediate exit
+            print("\nForce exiting immediately...")
+            sys.exit(1)
+
+        _force_exit = True
+        print("\nShutting down, cancelling workflow if running...")
+
+        # Cancel any running workflow
+        if workflow_manager.is_running:
+            workflow_manager.stop_workflow()
+
+        # Trigger server shutdown
+        server.should_exit = True
+
+    # Override default signal handlers
+    signal.signal(signal.SIGINT, handle_signal)
+    signal.signal(signal.SIGTERM, handle_signal)
+
+    server.run()
 
 
 if __name__ == "__main__":

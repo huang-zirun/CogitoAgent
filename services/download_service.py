@@ -12,7 +12,9 @@ import re
 import time
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
+
+import requests
 
 from core.config import config
 from core.state import DownloadResult
@@ -190,6 +192,157 @@ class DownloadService:
                 hash_md5.update(chunk)
         return hash_md5.hexdigest()
 
+    def _is_direct_pdf_url(self, url: str) -> bool:
+        """Check if URL directly returns PDF content by examining Content-Type header."""
+        try:
+            # Try HEAD request first (lightweight)
+            response = requests.head(url, timeout=10, allow_redirects=True)
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "application/pdf" in content_type:
+                return True
+        except Exception:
+            pass
+
+        try:
+            # Fallback to GET request if HEAD fails
+            response = requests.get(url, timeout=10, stream=True)
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "application/pdf" in content_type:
+                return True
+        except Exception:
+            pass
+
+        return False
+
+    def _extract_filename_from_response(
+        self, response: requests.Response, original_url: str
+    ) -> str:
+        """Extract filename from response headers or URL."""
+        filename = None
+
+        # 1. Try Content-Disposition header
+        content_disp = response.headers.get("Content-Disposition", "")
+        if "filename=" in content_disp:
+            match = re.search(r'filename="?([^"]+)"?', content_disp)
+            if match:
+                filename = match.group(1)
+
+        # 2. Try URL path
+        if not filename:
+            parsed = urlparse(original_url)
+            path = parsed.path
+            if path:
+                basename = os.path.basename(path)
+                if basename and "." in basename:
+                    filename = basename
+
+        # 3. Generate default filename from URL hash
+        if not filename:
+            url_hash = hashlib.md5(original_url.encode()).hexdigest()[:8]
+            filename = f"download_{url_hash}.pdf"
+
+        # Ensure .pdf extension
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+
+        return filename
+
+    def _download_direct_pdf(
+        self, url: str, destination_dir: str, start_time: float
+    ) -> DownloadResult:
+        """Download PDF directly using requests with Selenium cookies for authentication."""
+        try:
+            # Setup driver to get cookies (some PDFs require authentication)
+            self.driver = self.setup_driver()
+
+            # Navigate to URL to establish session/cookies
+            self.driver.get(url)
+
+            # Wait for potential redirects
+            time.sleep(2)
+            current_url = self.driver.current_url
+
+            # Get cookies for requests session
+            cookies = self.driver.get_cookies()
+            session = requests.Session()
+            for cookie in cookies:
+                session.cookies.set(cookie["name"], cookie["value"])
+
+            # Get User-Agent from browser
+            user_agent = self.driver.execute_script("return navigator.userAgent;")
+
+            # Close driver early - we don't need it anymore
+            self.driver.quit()
+            self.driver = None
+
+            # Build headers to mimic browser
+            headers = {
+                "User-Agent": user_agent,
+                "Referer": url,
+                "Accept": "application/pdf,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+            }
+
+            # Download PDF content
+            response = session.get(current_url, headers=headers, stream=True, timeout=60)
+
+            if response.status_code != 200:
+                return DownloadResult(
+                    success=False,
+                    file_path=None,
+                    md5=None,
+                    size_bytes=None,
+                    duration=time.time() - start_time,
+                    retries_used=0,
+                    error=f"HTTP {response.status_code}",
+                )
+
+            # Ensure destination directory exists
+            Path(destination_dir).mkdir(parents=True, exist_ok=True)
+
+            # Extract filename
+            filename = self._extract_filename_from_response(response, current_url)
+            file_path = os.path.join(destination_dir, filename)
+
+            # Save file
+            with open(file_path, "wb") as f:
+                for chunk in response.iter_content(chunk_size=8192):
+                    if chunk:
+                        f.write(chunk)
+
+            # Calculate metadata
+            md5_hash = self.calculate_md5(file_path)
+            file_size = os.path.getsize(file_path)
+            duration = time.time() - start_time
+
+            return DownloadResult(
+                success=True,
+                file_path=file_path,
+                md5=md5_hash,
+                size_bytes=file_size,
+                duration=duration,
+                retries_used=0,
+                error=None,
+            )
+
+        except Exception as e:
+            # Cleanup driver if still open
+            if self.driver:
+                try:
+                    self.driver.quit()
+                except Exception:
+                    pass
+                self.driver = None
+
+            return DownloadResult(
+                success=False,
+                file_path=None,
+                md5=None,
+                size_bytes=None,
+                duration=time.time() - start_time,
+                retries_used=0,
+                error=str(e),
+            )
+
     def download_pdf(self, url: str, destination_dir: str) -> DownloadResult:
         """
         Download PDF from URL
@@ -198,6 +351,11 @@ class DownloadService:
         """
         start_time = time.time()
         retries = 0
+
+        # Step 1: Check if this is a direct PDF URL (e.g., Editorial Manager links)
+        # These URLs return Content-Type: application/pdf directly
+        if self._is_direct_pdf_url(url):
+            return self._download_direct_pdf(url, destination_dir, start_time)
 
         try:
             # Clean download directory

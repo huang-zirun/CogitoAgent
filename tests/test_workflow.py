@@ -162,7 +162,8 @@ class TestInputService:
         assert paper["source_type"] == "local_file"
         assert (child / "260414" / "today.pdf").exists()
 
-    def test_prepare_batch_reuses_existing_when_not_refresh(self, workspace_dir, monkeypatch):
+    def test_prepare_batch_merges_new_inputs_when_not_refresh(self, workspace_dir, monkeypatch):
+        """When refresh_inputs=False, existing papers are kept and new inputs are merged."""
         from services.input_service import InputService
         from utils import save_manuscripts_json
 
@@ -187,10 +188,17 @@ class TestInputService:
         (child.parent / "manuscripts.txt").write_text("https://new.example.com\n", encoding="utf-8")
 
         batch = InputService().prepare_batch("260414", input_mode="auto", refresh_inputs=False)
-        assert len(batch["papers"]) == 1
-        assert batch["papers"][0]["source"] == "https://existing.example.com"
+        # Should have both existing and new papers
+        assert len(batch["papers"]) == 2
+        sources = {p["source"] for p in batch["papers"]}
+        assert "https://existing.example.com" in sources
+        assert "https://new.example.com" in sources
+        # Existing paper should retain its review
+        existing_paper = next(p for p in batch["papers"] if p["source"] == "https://existing.example.com")
+        assert existing_paper.get("review") == "Old review"
 
-    def test_prepare_batch_refresh_adds_new_items(self, workspace_dir, monkeypatch):
+    def test_prepare_batch_refresh_clears_existing_and_adds_new(self, workspace_dir, monkeypatch):
+        """When refresh_inputs=True, existing papers are cleared and only new inputs are kept."""
         from services.input_service import InputService
         from utils import save_manuscripts_json
 
@@ -216,7 +224,9 @@ class TestInputService:
         (child.parent / "manuscripts.txt").write_text("https://new.example.com\n", encoding="utf-8")
 
         batch = InputService().prepare_batch("260414", input_mode="mixed", refresh_inputs=True)
-        assert len(batch["papers"]) == 2
+        # Should only have new paper, existing is cleared
+        assert len(batch["papers"]) == 1
+        assert batch["papers"][0]["source"] == "https://new.example.com"
 
 
 class TestMasterNodes:
