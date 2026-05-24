@@ -58,3 +58,12 @@ Thumbs.db
 # WebDriver Manager 本地缓存（自动生成，无需提交）
 .wdm_cache/
 .wdm/
+
+# Secrets and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+credentials.json
+service-account*.json

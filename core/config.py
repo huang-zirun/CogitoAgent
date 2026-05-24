@@ -78,6 +78,13 @@ class AppConfig(BaseSettings):
     log_format: str = "[%(asctime)s] [%(levelname)s] %(message)s"
     log_date_format: str = "%Y-%m-%d %H:%M:%S"
 
+
+def mask_secret(value: str, visible_prefix: int = 4, visible_suffix: int = 4) -> str:
+    if not value or len(value) <= visible_prefix + visible_suffix:
+        return "****" if value else ""
+    return f"{value[:visible_prefix]}{'*' * (len(value) - visible_prefix - visible_suffix)}{value[-visible_suffix:]}"
+
+
 class PromptConfig:
     """Prompts configuration (kept separate for easy modification)"""
 

@@ -41,6 +41,13 @@ def _print_banner(host: str, port: int) -> None:
         "deepseek": config.deepseek_model,
     }
     model = model_map.get(config.ai_provider, "unknown")
+    key_map = {
+        "openrouter": config.openrouter_api_key,
+        "dashscope": config.dashscope_api_key,
+        "deepseek": config.deepseek_api_key,
+    }
+    from core.config import mask_secret
+    masked_key = mask_secret(key_map.get(config.ai_provider, ""))
     base_url = f"http://{host}:{port}"
 
     lines = [
@@ -74,6 +81,7 @@ def _print_banner(host: str, port: int) -> None:
         _sep(),
         _line(),
         _line(f"AI provider : {config.ai_provider} ({model})"),
+        _line(f"API key     : {masked_key}"),
         _line(
             f"Concurrency : {config.max_concurrent_downloads} downloads / "
             f"{config.max_concurrent_ocr} OCR / {config.max_concurrent_llm} LLM"

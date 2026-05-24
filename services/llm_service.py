@@ -108,7 +108,7 @@ class LLMService:
                     model=None,
                     tokens=None,
                     duration=duration,
-                    error=f"API returned {response.status_code}: {response.text}"
+                    error=f"API returned {response.status_code}: {response.text[:200]}"
                 )
 
             result = response.json()
@@ -121,7 +121,7 @@ class LLMService:
                     model=None,
                     tokens=None,
                     duration=duration,
-                    error=f"Invalid API response: {result}"
+                    error=f"Invalid API response format (missing choices)"
                 )
 
             review_text = result["choices"][0]["message"]["content"]

@@ -1,5 +1,12 @@
-https://mc.manuscriptcentral.com/tmm-ieee?URL_MASK=ce5e9c088d774c95a210d8e103876f20
-https://mc.manuscriptcentral.com/tpami-cs?URL_MASK=9948b2b99d8d4e308a96f974d1e14334
-https://mc.manuscriptcentral.com/spl-ieee?URL_MASK=d6293d9d88bc4627911d545b850c0551
-https://mc.manuscriptcentral.com/ccos?URL_MASK=0830c4300f6e4bd9b849f5b023369fe3
-https://www.editorialmanager.com/apin/l.asp?i=1987753&l=DCIGPO8A
+https://mc.manuscriptcentral.com/tcsvt?URL_MASK=014c8de83bc54750af5572b1a2aff214
+https://mc.manuscriptcentral.com/tres?URL_MASK=0910f9cd282e40d697b4847cb5fa5eb1
+https://www.editorialmanager.com/apin/l.asp?i=2006851&l=EYQJSXZ8
+https://mc.manuscriptcentral.com/tcsvt?URL_MASK=a25528cfff5c4c64b19e486b3fa75ee2
+https://mc.manuscriptcentral.com/tpami-cs?URL_MASK=39df154963ff4853a4488524d7a2d428
+https://mc.manuscriptcentral.com/grsl?URL_MASK=4284cdfa63cd418998cfd29b2af3c54b
+https://mc.manuscriptcentral.com/iot?URL_MASK=405ece3b07524ec8af3cf89fd1a01b13
+https://mc.manuscriptcentral.com/tpami-cs?URL_MASK=f78cbbbcc0a94d518008b373dd2b2493
+https://mc.manuscriptcentral.com/tai-ieee?URL_MASK=509be6f93233483bb808c7c25b231366
+https://mc.manuscriptcentral.com/tai-ieee?URL_MASK=de9b9ce20ace4d01a40f53fdd396032f
+https://mc03.manuscriptcentral.com/ieee-jas?URL_MASK=3dd51c169bc747159547fac406c16c9d
+https://mc.manuscriptcentral.com/tcsvt?URL_MASK=ec3d29f7c74c4c729bd2a522b1060389

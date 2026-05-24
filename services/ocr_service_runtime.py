@@ -130,7 +130,7 @@ class OCRService:
                     content=None,
                     pages=None,
                     duration=duration,
-                    error=f"API returned {response.status_code}: {response.text}",
+                    error=f"API returned {response.status_code}: {response.text[:200]}",
                 )
 
             result = response.json()
